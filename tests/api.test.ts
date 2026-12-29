@@ -384,9 +384,7 @@ describe("Two people editing the same document", () => {
       save: (person: string, change: object) => call<DocumentDetail>(person, "PATCH", url, change),
       stored: async () => (await call<DocumentDetail>(felix, "GET", url)).body,
       history: async () =>
-        (await call<{ versions: DocumentVersion[] }>(felix, "GET", `${url}/versions`)).body.versions.map(
-          (version) => version.contentHtml,
-        ),
+        (await call<{ versions: DocumentVersion[] }>(felix, "GET", `${url}/versions`)).body.versions,
     };
   }
 
@@ -398,9 +396,9 @@ describe("Two people editing the same document", () => {
   });
 
   it.each([
-    ["keep-mine", "<p>Felix</p>", "<p>Maya</p>"],
-    ["keep-theirs", "<p>Maya</p>", "<p>Felix</p>"],
-  ])("%s: one version stays in the document and the other goes to its history", async (onConflict, kept, setAside) => {
+    ["keep-mine", "<p>Felix</p>", "<p>Maya</p>", "Someone else’s version, set aside"],
+    ["keep-theirs", "<p>Maya</p>", "<p>Felix</p>", "Set aside for someone else’s version"],
+  ])("%s: one version stays, the other goes to history with a label", async (onConflict, kept, setAside, label) => {
     const { felix, maya, revision, save, stored, history } = await shareWithMaya();
     await save(maya, { contentHtml: "<p>Maya</p>", basedOn: revision });
     const answer = await save(felix, { contentHtml: "<p>Felix</p>", basedOn: revision, onConflict });
@@ -408,7 +406,9 @@ describe("Two people editing the same document", () => {
     expect(answer.status).toBe(200);
     expect(answer.body.contentHtml).toBe(kept);
     expect((await stored()).contentHtml).toBe(kept);
-    expect(await history()).toEqual([setAside, "<p>Start</p>"]);
+    const versions = await history();
+    expect(versions.map((version) => version.contentHtml)).toEqual([setAside, "<p>Start</p>"]);
+    expect(versions[0].summary).toBe(label);
 
     // From here on Felix is up to date again.
     const next = await save(felix, { contentHtml: "<p>More</p>", basedOn: answer.body.revision });

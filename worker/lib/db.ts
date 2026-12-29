@@ -209,7 +209,7 @@ export async function ensureDatabase(db: D1Database): Promise<void> {
       id: "doc_seed_roadmap",
       ownerId: "usr_felix",
       title: "Q1 Product Brief — Ajaia Internal Docs",
-      html: `<h1>Q1 Product Brief — Ajaia Internal Docs</h1><p>This workspace demonstrates a focused, production-ready collaborative document editor designed for fast-moving internal teams.</p><h2>Core Goals</h2><ul><li><p><strong>Zero-friction writing:</strong> Rich text formatting (<em>bold</em>, <em>italic</em>, <u>underline</u>, headings, lists) with debounced autosave and explicit version snapshots.</p></li><li><p><strong>Real file ingestion:</strong> Upload <code>.md</code>, <code>.txt</code>, or <code>.docx</code> files directly into editable documents.</p></li><li><p><strong>Clear ownership &amp; sharing:</strong> Explicit separation between <strong>My Documents</strong> and <strong>Shared with Me</strong>, backed by server-enforced <em>Owner</em>, <em>Editor</em>, and <em>Viewer</em> roles.</p></li></ul><h2>Try the Reviewer Walkthrough</h2><ol><li><p>Edit this paragraph and refresh the page to confirm D1 SQLite persistence.</p></li><li><p>Click <strong>Share</strong> to manage Maya (Editor) and Alex (Viewer) permissions.</p></li><li><p>Use the top-right account switcher to switch to <strong>Alex Rivera</strong> and verify read-only enforcement.</p></li></ol><blockquote><p>Prioritize depth in core workflows over shallow feature sprawl.</p></blockquote>`,
+      html: `<h1>Q1 Product Brief</h1><p>Our drafts live in Word files, chats and private notes. This gives them one place: a page you can just write on, and share when it’s ready.</p><h2>What it has to do well</h2><ul><li><p><strong>Writing.</strong> Headings, lists, <em>italic</em>, <u>underline</u>, and nothing to save by hand.</p></li><li><p><strong>Files.</strong> A Word, Markdown or text file becomes a document you can go on editing.</p></li><li><p><strong>Sharing.</strong> You always see whose document it is, who can edit it, and who can only view it.</p></li></ul><h2>Try it</h2><ol><li><p>Change something here, then reload the page.</p></li><li><p>Open <strong>Share</strong>. Maya can edit this document, Alex can only view it.</p></li><li><p>Switch to Alex at the top right, and open it again.</p></li></ol><blockquote><p>Depth in a few areas, not a little of everything.</p></blockquote>`,
       sourceFilename: null,
       sourceMime: null,
       createdAt: yesterday,
@@ -219,7 +219,7 @@ export async function ensureDatabase(db: D1Database): Promise<void> {
       id: "doc_seed_notes",
       ownerId: "usr_felix",
       title: "Engineering Tradeoffs & Architecture Scratchpad",
-      html: `<h1>Engineering Tradeoffs &amp; Architecture Scratchpad</h1><p>Private working notes owned solely by Felix. Use the <strong>Upload File</strong> button in the sidebar to import a <code>.md</code>, <code>.txt</code>, or <code>.docx</code> file, or click <strong>Export</strong> to download clean Markdown.</p><h2>Key Decisions</h2><ul><li><p><strong>SQLite via Cloudflare D1:</strong> Identical SQL engine locally and in production with zero external DB setup for reviewers.</p></li><li><p><strong>Pure-JS .docx parser:</strong> Built with <code>fflate</code> so Word imports run safely inside Cloudflare Workers with strict zip-bomb limits.</p></li></ul>`,
+      html: `<h1>Engineering Tradeoffs</h1><p>My own notes. Nobody else can open this document.</p><h2>Decided</h2><ul><li><p><strong>SQLite for everything</strong>, the same on my computer and online.</p></li><li><p><strong>Our own reader for Word files.</strong> It only has to know what the editor can show.</p></li><li><p><strong>Ask when two people change the same text.</strong> Nobody’s work disappears without a question.</p></li></ul><h2>Left out for now</h2><ul><li><p>Typing together live</p></li><li><p>Comments</p></li><li><p>Pictures and tables</p></li></ul>`,
       sourceFilename: "architecture-notes.md",
       sourceMime: "text/markdown",
       createdAt: yesterday,
@@ -229,7 +229,7 @@ export async function ensureDatabase(db: D1Database): Promise<void> {
       id: "doc_seed_discovery",
       ownerId: "usr_maya",
       title: "Customer Discovery Synthesis — Team Workflows",
-      html: `<h1>Customer Discovery Synthesis — Team Workflows</h1><p>Compiled from 12 internal team interviews on shared specs and launch runbooks. <strong>Shared with Felix (Editor) and Alex (Viewer).</strong></p><h2>Top Friction Points</h2><ol><li><p>Drafts scattered across local <code>.docx</code> and Markdown files without a quick way to bring them into a shared workspace.</p></li><li><p>Unclear document ownership and accidental edits when someone only needed read-only context.</p></li><li><p>No lightweight way to save a checkpoint before a big rewrite.</p></li></ol><p><em>Feel free to edit this document as Felix, or switch to Alex to experience view-only mode.</em></p>`,
+      html: `<h1>Customer Discovery Synthesis</h1><p>What I heard in twelve conversations about how teams share specs and plans. <strong>Felix can edit this, Alex can view it.</strong></p><h2>What gets in the way</h2><ol><li><p>Drafts are spread over Word files and private notes, and nobody knows which one is current.</p></li><li><p>People change a document by accident when they only wanted to read it.</p></li><li><p>Before a big rewrite, there’s no quick way to keep what was there.</p></li></ol>`,
       sourceFilename: null,
       sourceMime: null,
       createdAt: yesterday,
@@ -276,7 +276,7 @@ export async function ensureDatabase(db: D1Database): Promise<void> {
           d.title,
           clean,
           words,
-          d.sourceFilename ? `Imported from ${d.sourceFilename}` : "Initial seeded version",
+          d.sourceFilename ? `Imported from ${d.sourceFilename}` : "Created document",
           d.createdAt,
         ),
     );
@@ -614,13 +614,13 @@ export async function updateDocument(
     nextHtml !== current.content_html &&
     input.basedOn !== (await revisionOf(current.content_html));
   if (isConflict) {
-    const summary = "Set aside when two people edited at once";
     if (input.onConflict === "keep-theirs") {
-      await keepVersion(nextTitle, nextHtml, summary);
+      await keepVersion(nextTitle, nextHtml, "Set aside for someone else’s version");
       return getDocumentDetail(db, input.documentId, input.access);
     }
     if (input.onConflict !== "keep-mine") throw editConflict();
-    await keepVersion(current.title, current.content_html, summary);
+    // Next to it, History shows who made this choice, not who wrote the text. So the text has to say whose it is.
+    await keepVersion(current.title, current.content_html, "Someone else’s version, set aside");
   }
 
   // Checking the old text here as well leaves no gap between reading and writing for someone else's save to slip into.
