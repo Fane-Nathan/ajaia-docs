@@ -39,6 +39,7 @@ type OpenDialog =
   | { kind: "delete"; doc: DocumentSummary };
 
 interface HistoryState {
+  docId: string;
   versions: DocumentVersion[] | null;
   /** null means the document as it is now. */
   selectedId: string | null;
@@ -47,7 +48,7 @@ interface HistoryState {
 export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onReloadSession }: WorkspaceProps) {
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
-  const [history, setHistory] = useState<HistoryState | null>(null);
+  const [openHistory, setHistory] = useState<HistoryState | null>(null);
   const [sidebarHidden, setSidebarHidden] = useState(() => window.localStorage.getItem(SIDEBAR_HIDDEN_KEY) !== null);
   /** The same sidebar on a small screen, where it slides in over the page and leaves again after each choice. */
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -62,6 +63,7 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
   const { open: openPage, show, close, save, saveBeforeLeaving } = page;
 
   const canEdit = doc !== null && doc.access !== "viewer";
+  const history = openHistory && openHistory.docId === doc?.id ? openHistory : null;
   const selectedVersion = history?.versions?.find((version) => version.id === history.selectedId) ?? null;
   // History is a list in the sidebar, so it brings the sidebar back for as long as it's open.
   const sidebarShown = !sidebarHidden || history !== null;
@@ -160,9 +162,10 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
     else void attempt(() => upload(file, null));
   };
 
-  const loadVersions = async (id: string) => {
-    const { versions } = await api.listVersions(id);
-    setHistory({ versions, selectedId: null });
+  const loadVersions = async (docId: string) => {
+    const { versions } = await api.listVersions(docId);
+    // By now, history may have been closed or belong to another document.
+    setHistory((open) => (open?.docId === docId ? { docId, versions, selectedId: null } : open));
   };
 
   const toggleHistory = () =>
@@ -172,9 +175,14 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
         return;
       }
       if (!(await saveBeforeLeaving())) return;
-      setHistory({ versions: null, selectedId: null });
+      setHistory({ docId: doc.id, versions: null, selectedId: null });
       setDrawerOpen(true);
-      await loadVersions(doc.id);
+      try {
+        await loadVersions(doc.id);
+      } catch (error) {
+        setHistory(null);
+        throw error;
+      }
     });
 
   const saveVersion = async () => {
