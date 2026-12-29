@@ -73,26 +73,31 @@ export function useOpenDocument({ documents, notify }: Options) {
     return saved;
   }, [notify, save]);
 
+  /** Resolves to false if this account can't open the document, or can't any more. */
   const open = useCallback(
     async (id: string, address: "push" | "replace" = "push") => {
       const request = ++newestRequest.current;
-      if (!(await saveBeforeLeaving())) return;
+      if (!(await saveBeforeLeaving())) return true;
       setOpeningId(id);
+      setProblem(null);
       try {
         const next = await api.getDoc(id);
         if (request === newestRequest.current) show(next, address);
       } catch (error) {
-        if (request !== newestRequest.current) return;
+        if (request !== newestRequest.current) return true;
         if (isAccessError(error)) {
           close("no-access");
           showInAddressBar(id, address);
-        } else if (latest.current.doc) {
+          return false;
+        }
+        if (latest.current.doc) {
           setOpeningId(null);
           notify(messageOf(error), "error");
         } else {
           close("not-loaded");
         }
       }
+      return true;
     },
     [close, notify, saveBeforeLeaving, show],
   );

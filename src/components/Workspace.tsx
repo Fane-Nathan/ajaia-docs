@@ -72,32 +72,31 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
     async (id: string, address?: "push" | "replace") => {
       setDrawerOpen(false);
       setHistory(null);
-      await openPage(id, address);
+      return openPage(id, address);
     },
     [openPage],
   );
 
-  /** The document in the address bar, or else the one that changed last. */
+  /** Opens the document that changed last, or the one after it if somebody has just deleted that one. */
+  const openNewest = useCallback(async () => {
+    const { owned, shared } = await refresh();
+    for (const { id } of [...owned, ...shared]) {
+      if (await open(id, "replace")) return;
+    }
+    close();
+  }, [close, open, refresh]);
+
   const start = useCallback(async () => {
     const linked = documentIdFromPath(window.location.pathname);
     try {
-      const [{ owned, shared }] = await Promise.all([refresh(), linked && open(linked, "replace")]);
-      const first = owned[0] ?? shared[0];
-      if (!linked && first) await open(first.id, "replace");
+      if (linked) await Promise.all([refresh(), open(linked, "replace")]);
+      else await openNewest();
     } catch {
       close("not-loaded");
     }
-  }, [close, open, refresh]);
+  }, [close, open, openNewest, refresh]);
 
   useEffect(() => void start(), [start]);
-
-  /** After the open document is gone. */
-  const openAnother = async () => {
-    const { owned, shared } = await refresh();
-    const next = owned[0] ?? shared[0];
-    if (next) await open(next.id, "replace");
-    else close();
-  };
 
   /** Runs something the person asked for, and tells them if it didn't work. */
   const attempt = async (action: () => Promise<void>) => {
@@ -126,7 +125,7 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
       if (wasOpen) await save();
       await api.deleteDoc(target.id);
       notify(`Deleted “${target.title}”.`);
-      if (wasOpen) await openAnother();
+      if (wasOpen) await openNewest();
       else await refresh();
     });
 
@@ -221,7 +220,7 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
       await save();
       await api.revokeShare(doc.id, user.id);
       notify(`You left “${doc.title}”.`);
-      await openAnother();
+      await openNewest();
     });
 
   const openShare = () => {
