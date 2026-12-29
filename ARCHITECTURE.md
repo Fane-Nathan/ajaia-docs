@@ -1,71 +1,75 @@
-# Architecture & Prioritization Note — Ajaia Docs
+# Architecture note
 
-## 1. Product Goal & Prioritization
+## What I prioritized, and why
 
-With a strict 4–6 hour timebox, I prioritized **depth and reliability across the core document lifecycle** over superficial Google Docs feature parity:
+The brief is open on purpose, so I built around one question: **would a team trust this with a real document?**
 
-1. **Coherent rich-text editing** that feels calm, legible, and dependable across refreshes (ProseMirror via Tiptap, debounced autosave + explicit version checkpoints).
-2. **Real, product-relevant file ingestion** (`.md`, `.txt`, `.docx`) that turns existing local files into editable rich-text documents—either as a new document or appended into an existing draft.
-3. **Server-enforced sharing with clear visual ownership** (`My Documents` vs `Shared with Me`, Owner / Editor / Viewer roles, and a frictionless demo account switcher so reviewers can verify permissions immediately).
-4. **Zero-friction local & live persistence** using the same SQLite engine locally and in production.
+1. **Writing.** That's where people spend their time. The page is the window, the list of documents can be hidden,
+   and everything saves by itself.
+2. **Not losing text.** A failed save says so, and the document stays open until it worked. When two people change the
+   same text, the app asks instead of overwriting one of them. Inserting a file or going back to an older version
+   keeps a copy first.
+3. **Bringing in what a team already has.** Word, Markdown and text files become documents you can go on editing.
+4. **Clear access.** *My documents* and *Shared with me* are separate lists. There's an owner, people who can edit, and
+   people who can view. The server checks this on every request, not only the buttons.
+5. **Easy to try and to run.** No sign-up, no costs, and one command starts it in a container.
 
-Two lightweight stretch additions—**Version History (snapshots + restore)** and **Markdown/HTML/PDF Export**—were included because they naturally reuse the same sanitized HTML representation and D1 persistence layer with minimal added complexity.
+## What I left out on purpose
 
----
+- **Typing together live, with several cursors.** The biggest cut. It needs a different way to store documents (every
+  change instead of the text) and a live connection per document. Half of it would put people's text at risk. Instead,
+  the app notices when two people changed the same document, asks which version should stay, and puts the other one
+  into History.
+- **Comments and suggestions.** Almost a second product on top of the text.
+- **Passwords.** Showing how sharing works takes several people, and you should be able to switch between them in a
+  second. The sign-in is a stand-in. The access rules behind it are real.
+- **Pictures and tables.** They need file storage and editing tools of their own. Uploads keep the text of a table, and
+  the upload window says that its layout is lost.
+- **Linked notes, plugins and the like.** Halfway through I wanted this to be as versatile as Obsidian. I dropped the
+  idea: it would have been a little of everything and nothing done well.
 
-## 2. System Architecture
+From the optional list, the app has version history, export, and roles for viewing and editing. History is the one I'd
+defend: it's the safety net for everything under "Not losing text". The other two were small, and I stopped there.
+
+## How it fits together
 
 ```text
-Browser (React 19 + Tiptap + Tailwind v4)
-   │  HTTPS (same-origin signed HttpOnly cookie: ajaia_session)
-   ▼
-Cloudflare Worker (Hono API + Workers Static Assets)
-   ├── /api/session/*           HMAC-SHA256 cookie auth (Web Crypto timingSafeEqual)
-   ├── /api/docs/*              CRUD, search, server-side HTML sanitization
-   ├── /api/docs/import         Multipart upload (.md, .txt, .docx via fflate)
-   ├── /api/docs/:id/shares/*   Owner-gated Viewer/Editor access control
-   ├── /api/docs/:id/versions/* Snapshot history & restore
-   └── /api/docs/:id/export     Markdown (.md) and standalone HTML export
-   │
-   ▼
-Cloudflare D1 (SQLite)
-   ├── users                    Seeded & custom workspace accounts
-   ├── documents                Owner, title, sanitized HTML, plain_text, word_count
-   ├── document_shares          UNIQUE(document_id, user_id), CHECK(permission)
-   └── document_versions        Immutable snapshots with author & summary
+Browser             React, Tiptap (the editor), Tailwind
+   |                JSON, with a signed cookie that says who you are
+   v
+Cloudflare Worker   Hono: permissions, validation, uploads, export. Also serves the page.
+   |                SQL
+   v
+Cloudflare D1       SQLite: users, documents, document_shares, document_versions
 ```
 
-### Key Technical Decisions & Tradeoffs
+In Docker, the same build runs in workerd, the runtime Cloudflare itself uses, with the database in a volume.
 
-- **Cloudflare Workers + D1 (SQLite) + Cloudflare Vite Plugin:**
-  - *Why:* Reviewers get identical SQLite behavior locally (`npm run dev` via Miniflare) and in production (`*.workers.dev`), with zero external database provisioning, zero cold-start sleep, and no paid dependencies.
-  - *Tradeoff:* D1 is single-primary SQLite rather than a multi-region CRDT state store—ideal for async team editing and clean relational authorization, while deferring sub-100ms multi-cursor co-editing.
-- **Tiptap (ProseMirror) over raw `contentEditable`:**
-  - *Why:* Raw `contentEditable` produces inconsistent DOM across browsers (`<div>` vs `<p>`, broken list nesting, unreliable undo stacks). Tiptap provides deterministic rich-text serialization, clean Markdown shortcuts, and reliable `editable` toggling for Viewers.
-- **Pure-JS `.docx` OOXML importer (`fflate`) over `mammoth`:**
-  - *Why:* `mammoth` depends on older Node-oriented libraries and inflates Worker bundle size. Writing a focused ~120-line OOXML parser on top of `fflate` (8 KB) keeps the Worker bundle compact (`~63 KB` gzipped), runs natively in V8 isolates, and enforces a strict 20 MB decompressed size ceiling to prevent zip bombs.
-  - *Tradeoff:* Supports the core formatting subset (headings, bold, italic, underline, strikethrough, quotes, bulleted & numbered lists) rather than complex Word tables, footnotes, or embedded images.
-- **Server-side HTML Allowlist Sanitization (`worker/lib/sanitize.ts`):**
-  - *Why:* Never trust client-submitted HTML or uploaded `.md`/`.docx` content. Every write and import passes through a zero-DOM allowlist sanitizer that strips `<script>`, `<iframe>`, event handlers (`on*`), and `javascript:` URLs before persistence.
-- **Signed Cookie Auth with Demo Account Switcher (`worker/lib/auth.ts`):**
-  - *Why:* Keeps reviewer friction near zero (no email verification or OAuth setup) while still exercising real HTTP-only HMAC-SHA256 cookies, constant-time signature verification, and strict server-side `401`/`403` enforcement on every endpoint.
-- **Real SQLite Integration Tests (`node:sqlite`):**
-  - *Why:* Instead of mocking database calls, `tests/helpers/sqlite-d1.ts` wraps Node's built-in `node:sqlite` (`DatabaseSync(":memory:")` with `PRAGMA foreign_keys = ON`) behind the D1 interface so every Vitest run verifies real SQL, foreign keys, `UNIQUE` constraints, and `CHECK` constraints in ~1 second.
+## Decisions, and what they cost
 
----
+- **Documents are stored as HTML.** Uploads turn into it, exports start from it, and the history can show it without
+  converting anything. *The cost:* HTML from outside can carry scripts. So the server never stores what it's given. It
+  reads it once, writes every allowed tag itself, and turns everything else into plain text.
+- **Conflicts are detected, not prevented by locks.** Every save says which text it started from, as a short hash. If
+  that's no longer the current text, nothing is written and the person decides. The comparison is part of the SQL
+  `UPDATE`, so two saves in the same moment can't both win. *The cost:* you choose between two whole versions; they
+  aren't merged.
+- **My own reader for Word files.** It only has to understand what this editor can show, which takes 340 lines and no
+  large library. *The cost:* the list of what it leaves out, stated in the app.
+- **Cloudflare Workers and D1.** Free for reviewers, always awake, and the same SQLite locally and live. *The cost:* a
+  row can have 2 MB, which limits a document to about 150,000 words. The app says so instead of failing.
+- **Tests run on real SQLite, not on made-up answers.** So wrong SQL, broken references and permission mistakes show up
+  in under a second. What a stand-in can't prove is checked in the containers after every push.
 
-## 3. Intentional Scope Cuts
+## Good to know
 
-To ship a polished, bug-free vertical slice within the timebox, I deliberately deferred:
+- Anyone with the address can sign in as anyone. That's fine for a demo and not for real documents.
+- Changes by other people show up within ten seconds, not instantly.
 
-- **Real-time multi-cursor editing (Yjs / WebSockets):** Autosave + snapshots cover async document collaboration cleanly without CRDT state synchronization complexity.
-- **Inline comments & suggestion mode:** Kept the editor surface uncluttered and focused on core editing and sharing correctness.
-- **Binary attachments (PDFs, images) stored in object storage (R2):** Focused file upload on turning `.md`, `.txt`, and `.docx` files directly into editable rich-text content.
-- **Full OAuth / password auth:** Replaced with seeded demo accounts + signed HTTP-only cookies to maximize testability for reviewers.
+## With another 2 to 4 hours
 
-## 4. What I Would Build Next (With Another 2–4 Hours)
-
-1. **Real-time collaborative editing & presence cursors** using **Cloudflare Durable Objects + Yjs** WebSockets so Felix and Maya can edit the same paragraph simultaneously and see live cursors.
-2. **Inline comment threads** anchored to ProseMirror marks with resolve/reply states.
-3. **Cloudflare R2 attachment storage** for attaching PDFs/images alongside a document with signed download URLs.
-4. **SQLite FTS5 full-text search** + **Playwright CI E2E suite** running automatically on every pull request.
+1. **Real sign-in** by email link, because sharing is only as safe as the sign-in.
+2. **Browser tests in the repository.** I used 32 of them during development, but as quick scripts. They belong in the
+   check that runs on every push.
+3. **Tables**, in the editor and from Word. They're the most noticeable loss in uploads today.
+4. **Showing who else has a document open.** The first step towards typing together.

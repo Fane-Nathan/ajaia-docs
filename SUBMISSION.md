@@ -1,71 +1,72 @@
-# Submission Summary — Ajaia LLC AI-Native Full Stack Developer Assignment
+# Ajaia Docs: submission
 
-**Candidate:** Felix Nathaniel Surjodinoto  
-**Live Product URL:** https://ajaia-docs.felnat-surjo.workers.dev
+**Candidate:** Felix Nathaniel Surjodinoto
 
----
+**Try it:** https://ajaia-docs.felnat-surjo.workers.dev (no sign-up, no password)
 
-## 1. Included in This Submission Folder
+**Video:** the link is in `WALKTHROUGH_VIDEO.txt`
 
-- **`ajaia-docs-source.zip`** — Complete full-stack source code (React 19 + Tiptap + Hono + Cloudflare Workers + D1 SQLite + Vitest tests)
-- **`README.md`** — Local setup, supported upload formats, seeded accounts, and run/test/deploy commands
-- **`ARCHITECTURE.md`** — System design, data model, tradeoffs, scope cuts, and next-step roadmap
-- **`AI_WORKFLOW.md`** — Tools used, speedups, concrete AI outputs changed/rejected, and verification strategy
-- **`SUBMISSION.md`** — This file (inventory, live URL, test accounts, working vs incomplete breakdown)
-- **`WALKTHROUGH_VIDEO.txt`** — Walkthrough video URL (and reference script)
-- **`screenshots/workspace-desktop.png`** — Captured desktop screenshot of the live deployed workspace
+A small document editor for teams: write, turn Word or Markdown files into documents, and share them with people who
+can view or edit.
 
----
+## What's in this folder
 
-## 2. How to Test the Live App (2-Minute Reviewer Flow)
+- `SUBMISSION.md`: this overview
+- `README.md`: a three-minute tour, how to run the project, and which files can be uploaded
+- `ARCHITECTURE.md`: what I prioritized, what I left out, and why
+- `AI_WORKFLOW.md`: which AI tools I used, what I rejected, and how I checked the result
+- `WALKTHROUGH_VIDEO.txt`: the link to the video
+- `ajaia-docs-source.zip`: the complete source code with tests and container setup
+- `sample-files/`: a Word, a Markdown and a text file to try the upload with
+- `screenshots/`: seven pictures of the app, in case you want a quick look first
 
-Open **https://ajaia-docs.felnat-surjo.workers.dev** (automatically signs in as **Felix Surjodinoto**):
+## Test accounts
 
-| Account | Email | Role in Pre-Seeded Workspace |
-| --- | --- | --- |
-| **Felix Surjodinoto** | `felix@ajaia.dev` | Owns 2 docs (`Q1 Product Brief`, `Engineering Tradeoffs`); **Editor** on Maya's `Customer Discovery Synthesis` |
-| **Maya Lin** | `maya@ajaia.dev` | Owns `Customer Discovery Synthesis`; **Editor** on Felix's `Q1 Product Brief` |
-| **Alex Rivera** | `alex@ajaia.dev` | **Viewer (read-only)** on both shared documents |
+The app opens as Felix. The name at the top right switches to someone else, without a password.
 
-*(No passwords required. Switch accounts anytime using the top-right account menu or the **Test as** button inside the **Share** modal.)*
+- **Felix Surjodinoto** (`felix@ajaia.dev`) owns *Q1 Product Brief* and *Engineering Tradeoffs*, and can edit
+  *Customer Discovery Synthesis*
+- **Maya Lin** (`maya@ajaia.dev`) owns *Customer Discovery Synthesis*, and can edit *Q1 Product Brief*
+- **Alex Rivera** (`alex@ajaia.dev`) can view both shared documents, but not change them
 
-1. **Create, Format & Persist:** Click **New Doc**, rename inline, format with **Bold**, *Italic*, <u>Underline</u>, headings, and lists, click **Save version**, and refresh the browser to confirm Cloudflare D1 SQLite persistence.
-2. **File Upload:** Click **Import File** (sidebar) or **Insert file** (toolbar) and upload any `.md`, `.txt`, or `.docx` file (up to 5 MB). Try an unsupported file (e.g. `.pdf`) to verify validation errors.
-3. **Sharing & Roles:** Click **Share**, invite a teammate as `Can edit` or `Can view`, then click **Test as** next to their name to switch immediately into their account and verify the `Shared with Me` badge and server-enforced read-only lock for Viewers.
-4. **Stretch Features:** Click **History** to preview and restore an earlier snapshot, or **Export** to download clean Markdown (`.md`), HTML (`.html`), or Print-to-PDF.
+To see sharing in a minute: click **Share**, let Alex view a document, then click **Test as Alex** next to the name.
 
----
+## Run it on your computer
 
-## 3. Running Locally
+With Docker, unpack the source and run:
 
 ```bash
-npm install
-npm run dev       # Local Vite + Cloudflare Workers + local D1 SQLite (auto-migrated & seeded)
-npm test          # 9 Vitest integration & unit tests against real SQLite
-npm run typecheck # Strict TypeScript check
+docker compose up --build
 ```
 
-No paid services, external databases, or `.env` configuration are required for local review.
+Then open http://localhost:8787. Without Docker, use Node.js 22.19 or newer: `npm install`, then `npm run dev`.
+Nothing to pay for, no keys, no accounts.
 
----
+## What works
 
-## 4. Scope Status
+- **Documents:** create, rename, edit, delete, search. Bold, italic, underline, strikethrough, three heading sizes,
+  lists, links, quotes, code. Everything saves by itself and is still there after a reload.
+- **Uploads:** `.docx`, `.md` and `.txt` up to 5 MB, as a new document or added to an open one. Other files are refused
+  with the reason.
+- **Sharing:** an owner, people who can edit, and people who can only view. Owned and shared documents are separate
+  lists. The server enforces it.
+- **Two people at once:** nobody's changes are overwritten without asking.
+- **Extras:** version history with restore, and export to Markdown, HTML and PDF (through printing).
+- **Quality:** 39 automated tests, and a full check in containers after every push.
 
-### What Is Working End-to-End
-- Full document lifecycle: create, inline rename, rich-text edit (Bold, Italic, Underline, Strike, Inline Code, H1–H3, Bulleted/Numbered Lists, Blockquote, Divider, Undo/Redo), debounced autosave, delete, and search.
-- File upload for `.md`, `.txt`, and `.docx` (both **Create new document** and **Append to current document**) with strict validation, zip-bomb protection, and server-side HTML allowlist sanitization.
-- Role-based sharing (`Owner`, `Editor`, `Viewer`) with distinct `My Documents` vs `Shared with Me` navigation, signed HTTP-only cookie auth, instant account switcher, and server-side `401`/`403` enforcement.
-- Persistent Cloudflare D1 SQLite storage locally and in production, plus Version History snapshots/restore and Markdown/HTML/PDF export.
-- Automated Vitest integration & unit tests (`9/9` passing) + verified live Cloudflare Workers deployment.
+## What's incomplete
 
-### What Is Intentionally Incomplete / Deprioritized
-- Real-time multi-cursor simultaneous editing (Yjs / WebSockets).
-- Inline comment threads and suggestion mode.
-- Complex `.docx` layouts (nested tables, embedded images, footnotes).
-- External OAuth / password login (replaced by seeded team accounts + create-user flow for reviewer ergonomics).
+- There's no real sign-in. Anyone can use any account, so please don't put real documents in the demo.
+- People can't type in the same document live. Changes by others show up within ten seconds, and if two people change
+  the same text, you choose between the two versions.
+- Pictures and the layout of tables are lost in uploads.
+- There are no comments.
 
-### What I Would Build Next (With Another 2–4 Hours)
-1. **Real-time co-editing & presence indicators** via Cloudflare Durable Objects + Yjs.
-2. **Inline commenting** anchored to ProseMirror selections.
-3. **Cloudflare R2 file attachments** for attaching binary files (PDFs, images) to documents.
-4. **SQLite FTS5 ranking + Playwright E2E CI pipeline.**
+These are choices, not accidents. `ARCHITECTURE.md` explains each one.
+
+## With another 2 to 4 hours
+
+1. Real sign-in by email link
+2. Browser tests in the repository, as part of the check after every push
+3. Tables, in the editor and from Word
+4. Showing who else has a document open

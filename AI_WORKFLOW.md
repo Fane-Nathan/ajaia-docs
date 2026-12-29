@@ -1,42 +1,53 @@
-# AI-Native Workflow Note
+# How I used AI
 
-## 1. AI Tools Used
+## Tools
 
-- **Google Antigravity** (agentic IDE powered by Gemini models) as my primary coding, architecture, and verification partner.
-- **Cloudflare MCP & Wrangler** for live D1 provisioning, type generation (`wrangler types`), and Workers deployment.
-- **Automated Browser QA Subagent** for end-to-end live verification against the deployed Cloudflare Workers URL (`https://ajaia-docs.felnat-surjo.workers.dev`).
+- **Google Antigravity with Gemini** built the first working version: project setup, database, API, a first interface,
+  and the first deployment.
+- **Claude Code with Claude Opus 5.6** took over that code. It redesigned the interface, tried to break the first
+  version, fixed what broke, and wrote the container setup, the check on GitHub and drafts of these notes.
 
----
+I decided what to build and what to leave out, judged the result on my own screen, and had both work on one codebase
+with one history in Git.
 
-## 2. Where AI Materially Sped Up Work
+## Where it saved the most time
 
-- **Full-stack scaffolding & type contracts:** Generated the Vite + React 19 + Tailwind v4 + Hono + Cloudflare Workers setup, shared TypeScript DTOs (`shared/types.ts`), and D1 schema/seed data in a single coordinated pass.
-- **Focused Worker-native file importer:** Accelerated implementation of the `.md`, `.txt`, and pure-JS `.docx` OOXML parser (`worker/lib/importers.ts`) and strict server-side HTML allowlist sanitizer (`worker/lib/sanitize.ts`).
-- **High-signal integration test harness:** Built a lightweight `D1Database` adapter over Node's built-in `node:sqlite` (`tests/helpers/sqlite-d1.ts`) plus 9 end-to-end tests covering authentication, tampered cookie rejection, Owner/Editor/Viewer RBAC, real ZIP `.docx` parsing, XSS sanitization, version restore, and Markdown export.
-- **UI polish:** Quickly iterated on editorial document typography, toolbar controls, Share/Upload modals, and print-to-PDF CSS.
+- **The parts every app needs.** Routes, tables, types and a test setup existed within the first hour. That left time
+  for the parts that make this app worth using.
+- **Reading Word files.** Finding out how Word stores nested lists, links and tracked changes normally means a long read
+  through its file format. Claude wrote a reader in minutes, and a file made by Word itself showed whether it was right.
+- **Looking for mistakes.** Claude wrote throwaway scripts that use the app in a real browser: typing, a failing
+  network, two people at once, a phone. 32 of these checks run in 35 seconds. Written by hand, they
+  wouldn't be worth it for a project this size.
 
----
+## What I changed or rejected
 
-## 3. What AI-Generated Output I Changed or Rejected
+- **The look.** The first interface was the dashboard every AI makes. I had it redesigned around writing, and then
+  rejected the wide margins three times, until the page simply filled the window.
+- **A safety filter that wasn't safe.** The first version removed dangerous tags from uploaded text and called itself
+  "XSS-safe". One line, `<<x>img src=x onerror=...>`, got through as working code, because removing a tag joined the
+  rest into a new one. It's now built the other way around: only tags the server writes itself can come out.
+- **Saving that lost other people's work.** Whoever saved last won, without a word. Now the app asks, and keeps the
+  other version in History.
+- **Quiet damage.** Links with an "&" got longer with every save. Word lists inside lists came out flat. A text file
+  saved as UTF-16 turned into gibberish. A Word file with only a picture became an empty document. No error message
+  for any of it, and all tests were green.
+- **"It's just a flaky test."** One test failed in 4 of 24 runs. The cause was in the app: versions saved in the same
+  millisecond came back in random order. Later, a few browser checks failed only when all ran at once, and Claude put
+  it down to a busy computer. That was true for two of them. The third was a real bug: a history that reopened after
+  you had closed it.
+- **My own idea.** Halfway through I asked for the versatility of Obsidian. I took it back, because the brief asks for
+  depth and that was breadth.
 
-AI output was treated as a draft and reviewed critically against runtime constraints, security rules, and live browser behavior:
+## How I checked it
 
-1. **Rejected bundling `mammoth` for `.docx` parsing on Cloudflare Workers:**
-   - Initial instinct was to pull in `mammoth` for Word conversion. Because Cloudflare Workers run in V8 isolates without a standard filesystem and benefit from lean bundles, I replaced that approach with a focused pure-JS OOXML parser on top of `fflate` (8 KB) with an explicit `20 MB` decompressed zip-bomb limit and `PK\x03\x04` magic-byte check.
-2. **Hardened Web Crypto signature comparison & TypeScript types:**
-   - Initial HMAC verification in `worker/lib/auth.ts` failed strict TypeScript `BufferSource` checks (`Uint8Array<ArrayBufferLike>` vs `Uint8Array<ArrayBuffer>`). I tightened `base64UrlToBytes` to allocate explicit `ArrayBuffer`-backed views and added constant-time verification (`crypto.subtle.timingSafeEqual` with a constant-time XOR fallback for Node test environments).
-3. **Fixed 3 concrete UX/logic defects caught during live browser QA on the first deployment:**
-   - *Wrong default demo account:* The initial `ORDER BY created_at ASC, name ASC` query sorted all 3 seeded accounts alphabetically because they shared the same seed timestamp, auto-signing first-time visitors into **Alex Rivera (Viewer)** instead of **Felix Surjodinoto (Owner)**. Fixed both the SQL ordering and client default selection.
-   - *Collapsed sidebar on mid-width desktop screens:* Using Tailwind's `lg:block` (`1024px`) hid the `My Documents` / `Shared with Me` sidebar behind a hamburger menu on ~960–1020px desktop windows, obscuring the owned-vs-shared distinction on first glance. Changed the docked breakpoint to `md:block` (`768px`) and ensured mobile drawer actions auto-close the overlay.
-   - *Spurious `PATCH` on document load:* Opening an editable document triggered an unnecessary `Unsaved...` / `Saving...` write because Tiptap normalized initial HTML on mount/switch. Added a `suppressUpdateRef` guard and normalized `lastSavedHtmlRef` baseline comparison in `src/components/RichEditor.tsx`.
-4. **Fixed stale modal mode state in `UploadModal.tsx`:**
-   - Caught that keeping `UploadModal` mounted meant `useState(initialMode)` ignored subsequent mode changes when switching between sidebar `Import File` (`new`) and toolbar `Insert file` (`append`). Added a `useEffect` reset whenever `open` or `initialMode` changes.
+- **Correctness.** 39 automated tests run against a real SQLite database: who may do what, uploads, two people editing,
+  5,000 random attempts to get a script through, and Markdown that comes back unchanged after export and upload.
+- **Reliability.** After every push, GitHub builds the containers on a clean machine, runs the tests, uses the app from
+  start to finish, replaces the container, and checks that the documents are still there.
+- **User experience.** I reviewed it on my own screen and sent it back until writing felt right. On top of that came
+  the 32 browser checks and an automatic accessibility check of 20 screens. These were scripts for development and
+  aren't in the repository.
 
----
-
-## 4. Verification of Correctness, UX Quality & Reliability
-
-- **Static verification:** `npm run typecheck` (`tsc --noEmit`) with Cloudflare's generated `worker-configuration.d.ts` (`wrangler types`) and full production client + Worker builds (`npm run build`).
-- **Automated testing:** `npm test` (Vitest) runs 9 real integration & unit tests against in-memory SQLite (`PRAGMA foreign_keys = ON`), proving auth cookies, Owner/Editor/Viewer `403` enforcement, `.txt`/`.md`/`.docx` ingestion, XSS stripping, version restore, and export.
-- **Deployment hardening:** Enabled Cloudflare Workers Logs & Traces (`observability.enabled` + `observability.traces.enabled`), configured a cryptographically random `SESSION_SECRET` via `wrangler secret put`, and verified `wrangler deploy --dry-run` before deploying.
-- **End-to-end live browser QA:** Verified the live production URL (`https://ajaia-docs.felnat-surjo.workers.dev`) in a real browser across creation, rich formatting, reload persistence, `.md` upload, Owner -> Viewer permission switching, read-only enforcement, and visual layout screenshots—with zero console errors and zero failed network requests.
+What I take from it: AI writes code that works in the demo very quickly. The work that's left is asking what happens
+when two people save at once, when the network fails, or when the file is odd.

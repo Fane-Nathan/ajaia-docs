@@ -9,7 +9,7 @@ dist
 coverage
 *.log
 *.md
-WALKTHROUGH_VIDEO.txt
 screenshots
+sample-files
 Dockerfile
 compose.yaml

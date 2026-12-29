@@ -1,134 +1,117 @@
-# Ajaia Docs — Lightweight Collaborative Document Editor
+# Ajaia Docs
 
-A focused, full-stack collaborative document workspace inspired by Google Docs, built for the **Ajaia LLC AI-Native Full Stack Developer Assignment**.
+[![Check](https://github.com/Fane-Nathan/ajaia-docs/actions/workflows/check.yml/badge.svg)](https://github.com/Fane-Nathan/ajaia-docs/actions/workflows/check.yml)
 
-- **Live Deployment:** https://ajaia-docs.felnat-surjo.workers.dev
-- **Stack:** React 19 + TypeScript + Tailwind CSS v4 + Tiptap (ProseMirror) + Hono + Cloudflare Workers & D1 (SQLite)
+A small document editor for teams. Write, turn Word or Markdown files into documents, and share them with people who
+can view or edit.
 
----
+**Try it:** https://ajaia-docs.felnat-surjo.workers.dev (no sign-up, no password)
 
-## Key Capabilities
+![A document open in the editor, with the list of documents on the left](screenshots/1-writing.png)
 
-1. **Document Creation & Rich-Text Editing**
-   - Create, inline-rename, delete, and full-text search documents.
-   - Tiptap / ProseMirror editor supporting **Bold**, *Italic*, <u>Underline</u>, Strikethrough, Inline Code, Headings (`H1`–`H3`), Bulleted & Numbered Lists, Blockquotes, Dividers, Undo/Redo, and Markdown shortcuts (`# `, `- `, `> `).
-   - Debounced autosave (`850 ms`) with live status (`Saved`, `Saving...`, `Unsaved...`), word count, and explicit version checkpoints (`Save version` / `Ctrl+S`).
+<table>
+  <tr>
+    <td width="50%"><img src="screenshots/2-word-file.png" alt="A Word file after the upload, with its headings, nested list and link"><br><b>A Word file becomes a document</b>, with its headings, nested lists and links</td>
+    <td width="50%"><img src="screenshots/3-sharing.png" alt="The share window, with a choice between viewing and editing for each person"><br><b>Sharing:</b> each person can view, edit, or neither</td>
+  </tr>
+  <tr>
+    <td><img src="screenshots/5-two-people.png" alt="A bar asks which of two versions should stay"><br><b>Two people changed the same text:</b> the app asks instead of overwriting one of them</td>
+    <td><img src="screenshots/6-history.png" alt="An older version of the document, with a button to restore it"><br><b>History</b> keeps the other version, and every version you save</td>
+  </tr>
+  <tr>
+    <td><img src="screenshots/4-view-only.png" alt="The same document for someone who can only view it"><br><b>View only:</b> the same document, opened by Alex</td>
+    <td align="center"><img src="screenshots/7-phone.png" alt="The editor on a phone" width="220"><br><b>On a phone</b></td>
+  </tr>
+</table>
 
-2. **File Upload (`.md`, `.txt`, `.docx` — max 5 MB)**
-   - Drag-and-drop or browse to import `.md`, `.txt`, or `.docx` files either as a **new editable document** or **appended into the current document**.
-   - Preserves headings, bold, italic, underline, and bulleted/numbered lists; sanitizes all HTML server-side and rejects unsupported types or empty/oversized files with clear messages.
+## Three minutes to see everything
 
-3. **Sharing & Role-Based Access Control**
-   - Distinct **My Documents** (owned) and **Shared with Me** (collaborator) sidebar sections with owner avatars and `Editor` / `Viewer` badges.
-   - Server-enforced permissions on every API route:
-     - **Owner:** Full control (edit, rename, share, change roles, revoke, delete, restore versions).
-     - **Editor:** Read, edit, insert uploaded files, and restore versions (cannot delete or manage shares).
-     - **Viewer:** Read-only UI banner + locked editor; write requests rejected with `403 Forbidden`.
-   - 1-click **Demo Account Switcher** (top-right) and **Test as** button inside the Share dialog so reviewers can test multi-user sharing flows in seconds.
+The app opens as Felix. The name at the top right switches to someone else.
 
-4. **Persistence, Version History & Export**
-   - All users, documents, shares, and version snapshots persist in **Cloudflare D1 (SQLite)** across page refreshes and sessions.
-   - Built-in **Version History** drawer with sanitized preview and 1-click restore.
-   - Export any document to **Markdown (`.md`)**, **standalone HTML (`.html`)**, or **Print / Save as PDF**.
-
----
-
-## Seeded Demo Accounts (No Password Required)
-
-On first visit, the app opens signed in as **Felix Surjodinoto**. Use the top-right account menu (or **Sign out**) to switch accounts or create a new workspace user:
-
-| Name | Email | Role Title | Pre-seeded Access |
-| --- | --- | --- | --- |
-| **Felix Surjodinoto** | `felix@ajaia.dev` | Product Engineering | Owns 2 docs; Editor on Maya's doc |
-| **Maya Lin** | `maya@ajaia.dev` | Product Lead | Owns 1 doc; Editor on Felix's roadmap |
-| **Alex Rivera** | `alex@ajaia.dev` | Operations | Viewer (read-only) on both shared docs |
-
----
-
-## Supported File Upload Types
-
-| Extension | Behavior | Size Limit |
+| Person | Email | Documents |
 | --- | --- | --- |
-| `.md` | Parsed as GitHub-flavored Markdown into rich HTML (sanitized server-side) | 5 MB |
-| `.txt` | Converted into clean paragraphs preserving line breaks | 5 MB |
-| `.docx` | Extracted via pure-JS OOXML parser (`fflate`) preserving headings, bold, italic, underline, and lists | 5 MB (20 MB decompressed cap) |
+| Felix Surjodinoto | `felix@ajaia.dev` | Owns *Q1 Product Brief* and *Engineering Tradeoffs*. Can edit *Customer Discovery Synthesis*. |
+| Maya Lin | `maya@ajaia.dev` | Owns *Customer Discovery Synthesis*. Can edit *Q1 Product Brief*. |
+| Alex Rivera | `alex@ajaia.dev` | Can view *Q1 Product Brief* and *Customer Discovery Synthesis*, but not change them. |
 
-Any other extension (e.g., `.pdf`, `.exe`, `.zip`) is rejected both client-side and server-side with `400 Bad Request`.
+1. **Write.** Click **New document**, type a title and some text, and format it. Reload the page: it's still there.
+   The button at the top left (or Ctrl+\\) hides the list, so the text has the whole window.
+2. **Upload.** Click **Upload file** or drop a file anywhere on the page. There are three to try in
+   [sample-files](sample-files). **Insert file** adds a file to the document that's open.
+3. **Share.** Click **Share** and choose what Maya or Alex can do. Then switch to them: the document is under *Shared
+   with me*, and Alex can only read it.
+4. **Go back.** Click **History**, look at an older version, and restore it.
+5. **Write at the same time.** Open one document as Felix, and as Maya in a private window. Change the text in both
+   within a few seconds. Nobody is overwritten: the app asks which version should stay.
 
----
+## Run it on your computer
 
-## Local Setup & Run Instructions
-
-**Prerequisites:** Node.js `>= 22.13` (tested on Node 26) and npm. **No external database, paid service, or `.env` keys are required to run locally.**
+With Docker, and nothing else installed:
 
 ```bash
-# 1. Install dependencies
-npm install
+docker compose up --build
+```
 
-# 2. Start local dev server (Vite + Cloudflare Workers + local D1 SQLite)
+Then open http://localhost:8787. If that port is taken, set another one with the variable `PORT`.
+
+With Node.js 22.19 or newer:
+
+```bash
+npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (typically `http://localhost:5173`). On the first API request, `worker/lib/db.ts` automatically creates the SQLite schema and seeds the 3 demo accounts and 3 sample documents.
+Then open the address it prints, usually http://localhost:5173.
 
-### Running Tests, Typecheck & Production Build
+Either way it starts with the people and documents above. It needs no account, no key and no paid service.
 
-```bash
-# Run automated integration + unit tests (Vitest + real in-memory SQLite)
-npm test
+| Command | What it does |
+| --- | --- |
+| `docker compose run --build --rm test` | Checks the types and runs the tests, in a container |
+| `npm run check` | The same without Docker |
+| `npm run smoke` | Uses the app at localhost:8787 from start to finish: sign-in, upload, sharing, conflicts, history, export |
+| `docker compose down` | Stops the app. Documents stay, unless you add `--volumes`. |
 
-# Type-check frontend, shared types, and Cloudflare Worker
-npm run typecheck
+After every push, GitHub runs the tests and uses the app in containers on a clean machine. It also checks that the
+documents are still there in a new container.
 
-# Build production client SPA + Worker bundle
-npm run build
-```
+## Files you can upload
 
-### Deploying to Cloudflare Workers (Optional)
+| Type | What carries over |
+| --- | --- |
+| Word (`.docx`) | Headings, lists inside lists, numbering, bold, italic, underline, strikethrough, links, quotes, and the text in tables and text boxes |
+| Markdown (`.md`) | Headings, lists, links, quotes, code, bold, italic, and what's ticked in a to-do list |
+| Plain text (`.txt`) | Paragraphs and line breaks |
+
+A file can have 5 MB, and a document about 150,000 words. Pictures and the layout of tables are left out. Any other
+file is refused with the reason.
+
+## Put it online
 
 ```bash
 npx wrangler login
-npx wrangler d1 migrations apply ajaia-docs-db --remote
-npx wrangler secret put SESSION_SECRET
+npx wrangler secret put SESSION_SECRET   # once; any long random text
 npm run deploy
 ```
 
----
+This updates the Cloudflare Worker and database named in `wrangler.jsonc`. For your own account, run
+`npx wrangler d1 create ajaia-docs-db` first and put the id it prints there. The app creates its tables by itself.
 
-## Project Structure
+## Where things are
 
 ```text
-ajaia-docs/
-├── shared/
-│   └── types.ts                # Shared TypeScript contracts (frontend + Worker)
-├── worker/
-│   ├── index.ts                # Cloudflare Worker fetch entrypoint
-│   ├── app.ts                  # Hono REST API, Zod validation, auth & RBAC
-│   └── lib/
-│       ├── auth.ts             # HMAC-SHA256 signed HttpOnly cookie sessions
-│       ├── db.ts               # D1 SQLite schema bootstrap, seed data, queries
-│       ├── importers.ts        # .md, .txt, and pure-JS .docx OOXML importer
-│       └── sanitize.ts         # Strict HTML allowlist sanitizer + Markdown exporter
-├── src/
-│   ├── App.tsx                 # Workspace state, autosave, account switcher, toasts
-│   ├── index.css               # Tailwind v4 + editorial ProseMirror & print styles
-│   ├── lib/api.ts              # Typed API client
-│   └── components/
-│       ├── Sidebar.tsx         # My Documents / Shared with Me navigation & search
-│       ├── RichEditor.tsx      # Tiptap rich-text editor & formatting toolbar
-│       ├── UploadModal.tsx     # Drag-and-drop .md/.txt/.docx import dialog
-│       ├── ShareModal.tsx      # Collaborator management + 1-click "Test as"
-│       ├── VersionsDrawer.tsx  # Snapshot history viewer & restore
-│       ├── LoginScreen.tsx     # Seeded account picker + create workspace user
-│       └── Avatar.tsx          # User initials badge
-├── migrations/
-│   └── 0001_init.sql           # Relational SQLite / D1 schema
-├── tests/
-│   ├── helpers/sqlite-d1.ts    # D1Database shim backed by Node built-in node:sqlite
-│   ├── api.test.ts             # End-to-end API, RBAC, upload, snapshot & export tests
-│   └── sanitize-and-import.test.ts
-├── wrangler.jsonc              # Cloudflare Workers + Static Assets + D1 config
-├── ARCHITECTURE.md             # Architecture & prioritization note
-├── AI_WORKFLOW.md              # AI-native workflow note
-└── SUBMISSION.md               # Submission checklist & reviewer guide
+src/                 The page: React, with Tiptap as the editor
+  components/        Workspace.tsx holds everything together
+  lib/               Autosave, the open document, and the lists, each as one hook
+worker/              The server: Hono on Cloudflare Workers
+  app.ts             Every address of the API, with its permission check and validation
+  lib/db.ts          Tables, demo data, queries, and what happens when two people edit
+  lib/sanitize.ts    Makes HTML safe before it's stored
+  lib/importers.ts   Uploads; word.ts reads .docx files
+  lib/markdown.ts    Export to Markdown
+shared/types.ts      What page and server send each other
+tests/               39 tests, with a real SQLite database
+scripts/smoke.mjs    Checks a running copy of the app
 ```
+
+More to read: [what I built and what I left out](ARCHITECTURE.md), and [how I used AI](AI_WORKFLOW.md).
