@@ -1,0 +1,33 @@
+name: Check
+
+on: push
+
+jobs:
+  # Everything happens in the containers from compose.yaml, on a computer that has never seen this project before.
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check types and run the tests
+        run: docker compose run --rm test
+
+      - name: Start the app
+        run: docker compose up --build --detach --wait
+
+      - name: Use the app from start to finish
+        run: docker compose run --rm test npm run smoke -- http://app:8787
+
+      - name: Documents are still there in a new container
+        run: |
+          api() { curl --silent --show-error --fail-with-body --cookie cookies --cookie-jar cookies --json "$2" "http://localhost:8787/api/$1"; }
+          api session/login '{"email":"felix@ajaia.dev"}'
+          api docs '{"title":"Still here?","contentHtml":"<p>Written before the restart</p>"}' | tee created.json
+          docker compose down
+          docker compose up --detach --wait
+          curl --silent --fail-with-body --cookie cookies "http://localhost:8787/api/docs/$(jq --raw-output .id created.json)" | grep "Written before the restart"
+
+      - name: Show the log if something failed
+        if: failure()
+        run: docker compose logs app

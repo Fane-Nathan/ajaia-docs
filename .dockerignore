@@ -1,0 +1,15 @@
+# Everything here is either made inside the image or has no place in it.
+node_modules
+dist
+.wrangler
+.git
+.github
+.dev.vars*
+.env*
+coverage
+*.log
+*.md
+WALKTHROUGH_VIDEO.txt
+screenshots
+Dockerfile
+compose.yaml

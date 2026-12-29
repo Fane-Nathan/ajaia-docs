@@ -1,0 +1,21 @@
+# docker compose up            → http://localhost:8787
+# docker compose run --rm test → type check and tests
+# docker compose down -v       → stop, and delete the documents
+services:
+  app:
+    build: .
+    init: true
+    ports:
+      # Only this computer can open it. Signing in needs no password, so it shouldn't be reachable from the network.
+      - "127.0.0.1:${PORT:-8787}:8787"
+    volumes:
+      - documents:/data
+
+  test:
+    build:
+      context: .
+      target: source
+    profiles: [test]
+
+volumes:
+  documents:
