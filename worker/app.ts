@@ -27,8 +27,10 @@ import {
   updateDocument,
   upsertShare,
 } from "./lib/db";
-import { ImportValidationError, parseUploadedFile } from "./lib/importers";
-import { escapeHtml, htmlToMarkdown } from "./lib/sanitize";
+import { UserFacingError } from "./lib/errors";
+import { parseUploadedFile } from "./lib/importers";
+import { htmlToMarkdown } from "./lib/markdown";
+import { escapeHtml, sanitizeHtml } from "./lib/sanitize";
 
 export interface AppBindings {
   DB: D1Database;
@@ -47,12 +49,14 @@ const loginSchema = z.object({
 
 const createDocSchema = z.object({
   title: z.string().trim().min(1, "Document title cannot be empty.").max(140).optional(),
-  contentHtml: z.string().max(1_500_000, "Document content is too large.").optional(),
+  contentHtml: z.string().optional(),
 });
 
 const updateDocSchema = z.object({
   title: z.string().trim().min(1, "Document title cannot be empty.").max(140).optional(),
-  contentHtml: z.string().max(1_500_000, "Document content is too large.").optional(),
+  contentHtml: z.string().optional(),
+  basedOn: z.string().max(64).optional(),
+  onConflict: z.enum(["keep-mine", "keep-theirs"]).optional(),
   createSnapshot: z.boolean().optional(),
   snapshotSummary: z.string().trim().max(120).optional(),
 });
@@ -83,8 +87,8 @@ export function createApp() {
 
   // Structured error logging & safe JSON responses
   app.onError((err, c) => {
-    if (err instanceof ImportValidationError) {
-      return c.json({ error: err.message }, err.status as 400 | 413);
+    if (err instanceof UserFacingError) {
+      return c.json({ error: err.message }, err.status);
     }
     console.error(
       JSON.stringify({
@@ -244,6 +248,7 @@ export function createApp() {
         actorId: user.id,
         access: check.access,
         contentHtml: mergedHtml,
+        basedOn: existing.revision,
         createSnapshot: true,
         snapshotSummary: `Imported ${imported.filename}`,
       });
@@ -299,6 +304,8 @@ export function createApp() {
       access: check.access,
       title: parsed.data.title,
       contentHtml: parsed.data.contentHtml,
+      basedOn: parsed.data.basedOn,
+      onConflict: parsed.data.onConflict,
       createSnapshot: parsed.data.createSnapshot,
       snapshotSummary: parsed.data.snapshotSummary,
     });
@@ -452,7 +459,7 @@ export function createApp() {
   </style>
 </head>
 <body>
-${doc.contentHtml}
+${sanitizeHtml(doc.contentHtml)}
 </body>
 </html>`;
       return new Response(standalone, {

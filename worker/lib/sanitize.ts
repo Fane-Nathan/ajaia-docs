@@ -1,6 +1,6 @@
 /**
- * Strict server-side HTML allowlist sanitizer, plain-text extractor, and
- * Markdown exporter designed for Cloudflare Workers (zero DOM dependency).
+ * Turns HTML from outside (the editor, an upload, any API client) into HTML that is safe to store, and reads text
+ * out of it. Everything here works on strings, because a Cloudflare Worker has no DOM.
  */
 
 const ALLOWED_TAGS = new Set([
@@ -30,8 +30,21 @@ const ALLOWED_TAGS = new Set([
 
 const VOID_TAGS = new Set(["br", "hr"]);
 
-const STRIP_WITH_CONTENT = /<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi;
-const STRIP_COMMENTS = /<!--[\s\S]*?-->/g;
+/** What's inside these isn't text that somebody wrote, so it goes away together with the tag. */
+const DROPPED_WITH_CONTENT = new Set([
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "svg",
+  "math",
+  "noscript",
+  "template",
+]);
+
+/** The start of a comment, or one whole tag. Quoted attribute values may contain ">". */
+const MARKUP = /<!--|<(\/?)([a-z][a-z0-9-]*)((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>/gi;
 
 export function escapeHtml(input: string): string {
   return input
@@ -43,15 +56,10 @@ export function escapeHtml(input: string): string {
 }
 
 export function decodeHtmlEntities(input: string): string {
+  const character = (code: number) => (code <= 0x10ffff ? String.fromCodePoint(code) : "");
   return input
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const cp = Number.parseInt(hex, 16);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
-    })
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const cp = Number.parseInt(dec, 10);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
-    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => character(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, decimal) => character(Number.parseInt(decimal, 10)))
     .replace(/&nbsp;/gi, " ")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
@@ -60,53 +68,70 @@ export function decodeHtmlEntities(input: string): string {
     .replace(/&amp;/gi, "&");
 }
 
-function extractSafeHref(rawAttrs: string): string | null {
-  const match = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(rawAttrs);
-  const rawUrl = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
-  if (!rawUrl) return null;
-  const decoded = decodeHtmlEntities(rawUrl).replace(/[\u0000-\u001f\u007f\s]+/g, "");
-  if (/^(https?:|mailto:)/i.test(decoded)) {
-    return escapeHtml(rawUrl);
-  }
-  return null;
+/** The address of a link, ready to write into an attribute. Null unless it's a web or email address. */
+function safeHref(attributes: string): string | null {
+  const match = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attributes);
+  // Decoded first, because it's encoded again below. Otherwise every save would add another "amp;" to each "&".
+  const address = decodeHtmlEntities(match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
+  const withoutTricks = address.replace(/[\u0000-\u001f\u007f\s]+/g, "");
+  return /^(https?:|mailto:)/i.test(withoutTricks) ? escapeHtml(address) : null;
+}
+
+function writeTag(tag: string, closing: boolean, attributes: string): string {
+  if (!ALLOWED_TAGS.has(tag)) return "";
+  if (VOID_TAGS.has(tag)) return closing ? "" : `<${tag}>`;
+  if (closing) return `</${tag}>`;
+  const firstNumber = tag === "ol" ? Number(/\bstart\s*=\s*["']?(\d{1,9})/i.exec(attributes)?.[1] ?? 1) : 1;
+  if (firstNumber !== 1) return `<ol start="${firstNumber}">`;
+  const href = tag === "a" ? safeHref(attributes) : null;
+  return href ? `<a href="${href}" rel="noopener noreferrer" target="_blank">` : `<${tag}>`;
 }
 
 /**
- * Sanitizes rich-text HTML down to a strict tag allowlist suitable for
- * Tiptap / ProseMirror storage and rendering.
+ * Keeps the formatting a document can have, and nothing else.
+ *
+ * It reads from left to right once and writes every tag itself, instead of cutting the bad parts out of the input.
+ * What's left after cutting can join up into something new: removing `<x>` from `<<x>img onerror=…>` makes a working
+ * image tag. Here, any "<" that isn't part of a tag written by `writeTag` is escaped, so that can't happen.
  */
 export function sanitizeHtml(dirty: string): string {
   if (!dirty || typeof dirty !== "string") return "<p></p>";
 
-  let html = dirty
-    .replace(/\u0000/g, "")
-    .replace(STRIP_COMMENTS, "")
-    .replace(STRIP_WITH_CONTENT, "");
+  const html = dirty.replace(/\u0000/g, "");
+  const markup = new RegExp(MARKUP);
+  const neverClosed = new Set<string>();
+  let clean = "";
+  let position = 0;
 
-  // Normalize bare tags and strip anything outside our strict allowlist.
-  html = html.replace(/<\s*(\/?)\s*([a-z0-9-]+)([^>]*)>/gi, (full, slash: string, rawTag: string, rawAttrs: string) => {
-    const tag = rawTag.toLowerCase();
-    if (!ALLOWED_TAGS.has(tag)) {
-      return "";
-    }
-    const isClosing = slash === "/";
-    if (isClosing) {
-      return VOID_TAGS.has(tag) ? "" : `</${tag}>`;
-    }
-    if (VOID_TAGS.has(tag)) {
-      return `<${tag}>`;
-    }
-    if (tag === "a") {
-      const safeHref = extractSafeHref(rawAttrs);
-      return safeHref
-        ? `<a href="${safeHref}" rel="noopener noreferrer" target="_blank">`
-        : "<a>";
-    }
-    return `<${tag}>`;
-  });
+  /** Moves past the next match of a pattern. Without one, stays put and never searches for that pattern again. */
+  const skipPast = (pattern: string) => {
+    if (neverClosed.has(pattern)) return;
+    const end = new RegExp(pattern, "gi");
+    end.lastIndex = position;
+    if (end.test(html)) position = end.lastIndex;
+    else neverClosed.add(pattern);
+  };
 
-  const trimmed = html.trim();
-  return trimmed.length > 0 ? trimmed : "<p></p>";
+  for (let match = markup.exec(html); match; match = markup.exec(html)) {
+    clean += escapeAngles(html.slice(position, match.index));
+    position = markup.lastIndex;
+
+    const [whole, slash, name = "", attributes = ""] = match;
+    const tag = name.toLowerCase();
+    if (whole === "<!--") skipPast("-->");
+    else if (DROPPED_WITH_CONTENT.has(tag) && !slash) skipPast(`</${tag}\\b[^<>]*>`);
+    else clean += writeTag(tag, slash === "/", attributes);
+
+    markup.lastIndex = position;
+  }
+  clean += escapeAngles(html.slice(position));
+
+  return clean.trim() || "<p></p>";
+}
+
+/** For text that is already HTML, so its "&" may well be part of an entity and has to stay. */
+function escapeAngles(text: string): string {
+  return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export function htmlToPlainText(html: string): string {
@@ -132,64 +157,4 @@ export function makeExcerpt(plainText: string, maxLength = 140): string {
   const compact = plainText.replace(/\s+/g, " ").trim();
   if (compact.length <= maxLength) return compact;
   return `${compact.slice(0, maxLength - 1).trimEnd()}…`;
-}
-
-/**
- * Converts our sanitized rich HTML into clean, readable Markdown for export.
- */
-export function htmlToMarkdown(html: string, title?: string): string {
-  const clean = sanitizeHtml(html);
-
-  const inline = (fragment: string): string => {
-    let s = fragment
-      .replace(/<br\s*\/?>/gi, "  \n")
-      .replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, (_, __, inner) => `**${inline(inner)}**`)
-      .replace(/<(em|i)>([\s\S]*?)<\/\1>/gi, (_, __, inner) => `*${inline(inner)}*`)
-      .replace(/<u>([\s\S]*?)<\/u>/gi, (_, inner) => `<u>${inline(inner)}</u>`)
-      .replace(/<(s|del)>([\s\S]*?)<\/\1>/gi, (_, __, inner) => `~~${inline(inner)}~~`)
-      .replace(/<code>([\s\S]*?)<\/code>/gi, (_, inner) => `\`${decodeHtmlEntities(inner.replace(/<[^>]+>/g, ""))}\``)
-      .replace(/<a\s+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, inner) => `[${inline(inner)}](${href})`)
-      .replace(/<[^>]+>/g, "");
-    return decodeHtmlEntities(s);
-  };
-
-  let md = clean
-    .replace(/<pre><code>([\s\S]*?)<\/code><\/pre>/gi, (_, inner) => `\n\`\`\`\n${decodeHtmlEntities(inner)}\n\`\`\`\n\n`)
-    .replace(/<h1>([\s\S]*?)<\/h1>/gi, (_, inner) => `# ${inline(inner).trim()}\n\n`)
-    .replace(/<h2>([\s\S]*?)<\/h2>/gi, (_, inner) => `## ${inline(inner).trim()}\n\n`)
-    .replace(/<h3>([\s\S]*?)<\/h3>/gi, (_, inner) => `### ${inline(inner).trim()}\n\n`)
-    .replace(/<h4>([\s\S]*?)<\/h4>/gi, (_, inner) => `#### ${inline(inner).trim()}\n\n`)
-    .replace(/<blockquote>([\s\S]*?)<\/blockquote>/gi, (_, inner) => {
-      const text = inline(inner.replace(/<\/?p>/gi, "\n")).trim();
-      return (
-        text
-          .split("\n")
-          .map((line) => `> ${line}`)
-          .join("\n") + "\n\n"
-      );
-    })
-    .replace(/<hr\s*\/?>/gi, "---\n\n")
-    .replace(/<ul>([\s\S]*?)<\/ul>/gi, (_, inner) => {
-      const items = [...inner.matchAll(/<li>([\s\S]*?)<\/li>/gi)].map(
-        (m) => `- ${inline(m[1].replace(/<\/?p>/gi, "")).trim()}`,
-      );
-      return items.join("\n") + "\n\n";
-    })
-    .replace(/<ol>([\s\S]*?)<\/ol>/gi, (_, inner) => {
-      const items = [...inner.matchAll(/<li>([\s\S]*?)<\/li>/gi)].map(
-        (m, idx) => `${idx + 1}. ${inline(m[1].replace(/<\/?p>/gi, "")).trim()}`,
-      );
-      return items.join("\n") + "\n\n";
-    })
-    .replace(/<p>([\s\S]*?)<\/p>/gi, (_, inner) => {
-      const text = inline(inner).trim();
-      return text ? `${text}\n\n` : "";
-    });
-
-  md = inline(md).replace(/\n{3,}/g, "\n\n").trim();
-
-  if (title && !md.startsWith("# ")) {
-    return `# ${title.trim()}\n\n${md}\n`;
-  }
-  return `${md}\n`;
 }

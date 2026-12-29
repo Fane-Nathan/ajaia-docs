@@ -1,5 +1,6 @@
 import type {
   AccessLevel,
+  ConflictChoice,
   DocumentDetail,
   DocumentShare,
   DocumentSummary,
@@ -7,6 +8,7 @@ import type {
   SharePermission,
   User,
 } from "../../shared/types";
+import { UserFacingError } from "./errors";
 import { countWords, htmlToPlainText, makeExcerpt, sanitizeHtml } from "./sanitize";
 
 interface UserRow {
@@ -497,8 +499,14 @@ export async function getDocumentDetail(
   return {
     ...mapSummary(row),
     contentHtml: row.content_html,
+    revision: await revisionOf(row.content_html),
     shares: sharesRes.results.map(mapShare),
   };
+}
+
+async function revisionOf(contentHtml: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(contentHtml));
+  return Array.from(new Uint8Array(digest).slice(0, 12), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export async function createDocument(
@@ -518,6 +526,7 @@ export async function createDocument(
   const cleanHtml = sanitizeHtml(input.contentHtml);
   const plainText = htmlToPlainText(cleanHtml);
   const wordCount = countWords(plainText);
+  checkSize(cleanHtml, plainText);
 
   await db.batch([
     db
@@ -538,27 +547,35 @@ export async function createDocument(
         now,
         now,
       ),
-    db
-      .prepare(
-        `INSERT INTO document_versions
-         (id, document_id, author_id, title, content_html, word_count, summary, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        `ver_${crypto.randomUUID().slice(0, 12)}`,
-        id,
-        input.ownerId,
-        title,
-        cleanHtml,
-        wordCount,
-        input.versionSummary ?? "Initial document",
-        now,
-      ),
+    insertVersion(db, {
+      documentId: id,
+      authorId: input.ownerId,
+      title,
+      contentHtml: cleanHtml,
+      summary: input.versionSummary ?? "Initial document",
+    }),
   ]);
 
   const created = await getDocumentDetail(db, id, "owner");
   if (!created) throw new Error("Failed to reload newly created document");
   return created;
+}
+
+/** Somebody else changed the text after this edit was started, so saving it would wipe out their work. */
+const editConflict = () =>
+  new UserFacingError("This document changed while you were writing. Reload it and try again.", 409);
+
+/**
+ * D1 takes 2 MB per row, and a document's row holds the text twice: with formatting, and plain for the search. This
+ * leaves some room for the title and the rest.
+ */
+const MAX_TEXT_BYTES = 1_900_000;
+
+function checkSize(contentHtml: string, plainText: string) {
+  const bytes = new TextEncoder().encode(contentHtml + plainText).length;
+  if (bytes > MAX_TEXT_BYTES) {
+    throw new UserFacingError("That’s too much text for one document. About 150,000 words fit.", 413);
+  }
 }
 
 export async function updateDocument(
@@ -569,6 +586,10 @@ export async function updateDocument(
     access: AccessLevel;
     title?: string;
     contentHtml?: string;
+    /** The revision the new text was based on. Without it, there is nothing to compare and the edit wins. */
+    basedOn?: string;
+    /** What to do if that revision is out of date. Without it, nothing changes and the caller gets an error. */
+    onConflict?: ConflictChoice;
     createSnapshot?: boolean;
     snapshotSummary?: string;
   },
@@ -583,42 +604,73 @@ export async function updateDocument(
   const nextTitle = input.title !== undefined ? input.title.trim() || "Untitled Document" : current.title;
   const nextHtml = input.contentHtml !== undefined ? sanitizeHtml(input.contentHtml) : current.content_html;
   const plainText = htmlToPlainText(nextHtml);
-  const wordCount = countWords(plainText);
-  const now = new Date().toISOString();
+  if (input.contentHtml !== undefined) checkSize(nextHtml, plainText);
 
-  const stmts: D1PreparedStatement[] = [
-    db
-      .prepare(
-        `UPDATE documents
-         SET title = ?, content_html = ?, plain_text = ?, word_count = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .bind(nextTitle, nextHtml, plainText, wordCount, now, input.documentId),
-  ];
+  const keepVersion = (title: string, contentHtml: string, summary: string) =>
+    insertVersion(db, { documentId: input.documentId, authorId: input.actorId, title, contentHtml, summary }).run();
 
-  if (input.createSnapshot) {
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO document_versions
-           (id, document_id, author_id, title, content_html, word_count, summary, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          `ver_${crypto.randomUUID().slice(0, 12)}`,
-          input.documentId,
-          input.actorId,
-          nextTitle,
-          nextHtml,
-          wordCount,
-          input.snapshotSummary?.trim() || "Saved version",
-          now,
-        ),
-    );
+  const isConflict =
+    input.basedOn !== undefined &&
+    nextHtml !== current.content_html &&
+    input.basedOn !== (await revisionOf(current.content_html));
+  if (isConflict) {
+    const summary = "Set aside when two people edited at once";
+    if (input.onConflict === "keep-theirs") {
+      await keepVersion(nextTitle, nextHtml, summary);
+      return getDocumentDetail(db, input.documentId, input.access);
+    }
+    if (input.onConflict !== "keep-mine") throw editConflict();
+    await keepVersion(current.title, current.content_html, summary);
   }
 
-  await db.batch(stmts);
+  // Checking the old text here as well leaves no gap between reading and writing for someone else's save to slip into.
+  const { meta } = await db
+    .prepare(
+      `UPDATE documents
+       SET title = ?, content_html = ?, plain_text = ?, word_count = ?, updated_at = ?
+       WHERE id = ? AND content_html = ?`,
+    )
+    .bind(
+      nextTitle,
+      nextHtml,
+      plainText,
+      countWords(plainText),
+      new Date().toISOString(),
+      input.documentId,
+      current.content_html,
+    )
+    .run();
+  if (meta.changes === 0) {
+    if (input.contentHtml !== undefined) throw editConflict();
+    return updateDocument(db, input); // Only the title was changed, so the newer text is no obstacle.
+  }
+
+  if (input.createSnapshot) {
+    await keepVersion(nextTitle, nextHtml, input.snapshotSummary?.trim() || "Saved version");
+  }
   return getDocumentDetail(db, input.documentId, input.access);
+}
+
+function insertVersion(
+  db: D1Database,
+  version: { documentId: string; authorId: string; title: string; contentHtml: string; summary: string },
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO document_versions
+       (id, document_id, author_id, title, content_html, word_count, summary, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      `ver_${crypto.randomUUID().slice(0, 12)}`,
+      version.documentId,
+      version.authorId,
+      version.title,
+      version.contentHtml,
+      countWords(htmlToPlainText(version.contentHtml)),
+      version.summary,
+      new Date().toISOString(),
+    );
 }
 
 export async function deleteDocument(db: D1Database, documentId: string): Promise<void> {
@@ -686,7 +738,7 @@ export async function listVersions(db: D1Database, documentId: string): Promise<
        FROM document_versions v
        JOIN users u ON u.id = v.author_id
        WHERE v.document_id = ?
-       ORDER BY v.created_at DESC
+       ORDER BY v.created_at DESC, v.rowid DESC -- rowid settles saves within the same millisecond
        LIMIT 30`,
     )
     .bind(documentId)
@@ -719,9 +771,9 @@ export async function restoreVersion(
   },
 ): Promise<DocumentDetail | null> {
   const target = await db
-    .prepare("SELECT id, title, content_html, created_at FROM document_versions WHERE id = ? AND document_id = ?")
+    .prepare("SELECT title, content_html, summary FROM document_versions WHERE id = ? AND document_id = ?")
     .bind(input.versionId, input.documentId)
-    .first<{ id: string; title: string; content_html: string; created_at: string }>();
+    .first<{ title: string; content_html: string; summary: string }>();
 
   if (!target) return null;
 
@@ -732,6 +784,6 @@ export async function restoreVersion(
     title: target.title,
     contentHtml: target.content_html,
     createSnapshot: true,
-    snapshotSummary: `Restored version from ${new Date(target.created_at).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`,
+    snapshotSummary: `Restored “${target.summary}”`.slice(0, 120),
   });
 }

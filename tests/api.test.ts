@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { createApp, type AppBindings } from "../worker/app";
 import { createInMemoryD1 } from "./helpers/sqlite-d1";
@@ -33,7 +33,14 @@ function makeTestHarness() {
     return setCookie!.split(";")[0];
   }
 
-  return { req, loginAs };
+  /** Sends JSON as somebody, and reads the answer. */
+  async function call<T>(cookie: string, method: string, path: string, body?: unknown) {
+    const headers = { "Content-Type": "application/json" };
+    const res = await req(path, { method, cookie, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as T };
+  }
+
+  return { req, loginAs, call };
 }
 
 function buildSampleDocxBytes(): Uint8Array {
@@ -292,7 +299,23 @@ describe("Ajaia Docs API & Persistence", () => {
     const badRes = await req("/api/docs/import", { method: "POST", cookie: felix, body: badForm });
     expect(badRes.status).toBe(400);
     const badJson = (await badRes.json()) as { error: string };
-    expect(badJson.error).toContain("Unsupported file type");
+    expect(badJson.error).toContain("isn’t a file type we can open");
+  });
+
+  it("refuses more text than the database can hold, and says so", async () => {
+    const { req, loginAs, call } = makeTestHarness();
+    const felix = await loginAs("felix@ajaia.dev");
+    const tooMuch = "Lorem ipsum. ".repeat(80_000);
+
+    const form = new FormData();
+    form.append("file", new File([tooMuch], "novel.txt"));
+    const upload = await req("/api/docs/import", { method: "POST", cookie: felix, body: form });
+    expect(upload.status).toBe(413);
+    expect(((await upload.json()) as { error: string }).error).toContain("too much text for one document");
+
+    const { body: doc } = await call<DocumentDetail>(felix, "POST", "/api/docs", { contentHtml: "<p>Short</p>" });
+    expect((await call(felix, "PATCH", `/api/docs/${doc.id}`, { contentHtml: `<p>${tooMuch}</p>` })).status).toBe(413);
+    expect((await call<DocumentDetail>(felix, "GET", `/api/docs/${doc.id}`)).body.contentHtml).toBe("<p>Short</p>");
   });
 
   it("records and restores version snapshots and exports Markdown", async () => {
@@ -339,5 +362,90 @@ describe("Ajaia Docs API & Persistence", () => {
     const md = await exportRes.text();
     expect(md).toContain("# v1");
     expect(md).toContain("Initial release");
+  });
+});
+
+describe("Two people editing the same document", () => {
+  async function shareWithMaya() {
+    const { loginAs, call } = makeTestHarness();
+    const felix = await loginAs("felix@ajaia.dev");
+    const maya = await loginAs("maya@ajaia.dev");
+    const { body: doc } = await call<DocumentDetail>(felix, "POST", "/api/docs", {
+      title: "Plan",
+      contentHtml: "<p>Start</p>",
+    });
+    await call(felix, "POST", `/api/docs/${doc.id}/shares`, { email: "maya@ajaia.dev", permission: "editor" });
+
+    const url = `/api/docs/${doc.id}`;
+    return {
+      felix,
+      maya,
+      revision: doc.revision,
+      save: (person: string, change: object) => call<DocumentDetail>(person, "PATCH", url, change),
+      stored: async () => (await call<DocumentDetail>(felix, "GET", url)).body,
+      history: async () =>
+        (await call<{ versions: DocumentVersion[] }>(felix, "GET", `${url}/versions`)).body.versions.map(
+          (version) => version.contentHtml,
+        ),
+    };
+  }
+
+  it("refuses to save over text that changed in the meantime", async () => {
+    const { felix, maya, revision, save, stored } = await shareWithMaya();
+    expect((await save(maya, { contentHtml: "<p>Maya</p>", basedOn: revision })).status).toBe(200);
+    expect((await save(felix, { contentHtml: "<p>Felix</p>", basedOn: revision })).status).toBe(409);
+    expect((await stored()).contentHtml).toBe("<p>Maya</p>");
+  });
+
+  it.each([
+    ["keep-mine", "<p>Felix</p>", "<p>Maya</p>"],
+    ["keep-theirs", "<p>Maya</p>", "<p>Felix</p>"],
+  ])("%s: one version stays in the document and the other goes to its history", async (onConflict, kept, setAside) => {
+    const { felix, maya, revision, save, stored, history } = await shareWithMaya();
+    await save(maya, { contentHtml: "<p>Maya</p>", basedOn: revision });
+    const answer = await save(felix, { contentHtml: "<p>Felix</p>", basedOn: revision, onConflict });
+
+    expect(answer.status).toBe(200);
+    expect(answer.body.contentHtml).toBe(kept);
+    expect((await stored()).contentHtml).toBe(kept);
+    expect(await history()).toEqual([setAside, "<p>Start</p>"]);
+
+    // From here on Felix is up to date again.
+    const next = await save(felix, { contentHtml: "<p>More</p>", basedOn: answer.body.revision });
+    expect(next.status).toBe(200);
+  });
+
+  it("lets only one of two saves through when they arrive together", async () => {
+    const { felix, maya, revision, save } = await shareWithMaya();
+    const answers = await Promise.all([
+      save(felix, { contentHtml: "<p>Felix</p>", basedOn: revision }),
+      save(maya, { contentHtml: "<p>Maya</p>", basedOn: revision }),
+    ]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+  });
+
+  it("doesn't let a new title get in the way of new text", async () => {
+    const { felix, maya, revision, save, stored } = await shareWithMaya();
+    await save(maya, { title: "Better title" });
+    expect((await save(felix, { contentHtml: "<p>Felix</p>", basedOn: revision })).status).toBe(200);
+    expect(await stored()).toMatchObject({ title: "Better title", contentHtml: "<p>Felix</p>" });
+  });
+});
+
+describe("Version history", () => {
+  it("lists versions in the order they were saved, even within the same millisecond", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T12:00:00Z") });
+    try {
+      const { loginAs, call } = makeTestHarness();
+      const felix = await loginAs("felix@ajaia.dev");
+      const { body: doc } = await call<DocumentDetail>(felix, "POST", "/api/docs", { title: "Fast" });
+      for (const snapshotSummary of ["first", "second", "third"]) {
+        await call(felix, "PATCH", `/api/docs/${doc.id}`, { createSnapshot: true, snapshotSummary });
+      }
+      const { body } = await call<{ versions: DocumentVersion[] }>(felix, "GET", `/api/docs/${doc.id}/versions`);
+      expect(body.versions.map((version) => version.summary)).toEqual(["third", "second", "first", "Created document"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

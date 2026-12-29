@@ -326,7 +326,6 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
           previewing={selectedVersion !== null}
           isNew={doc !== null && doc.id === newId}
           saveState={page.saveState}
-          outdated={page.outdated}
           historyOpen={history !== null}
           sidebarShown={sidebarShown}
           account={
@@ -342,10 +341,35 @@ export function Workspace({ user, users, notify, onSwitchAccount, onSignOut, onR
           onTitleDone={page.finishTitle}
           onTitleEnter={() => page.editorRef.current?.commands.focus("start")}
           onRetrySave={() => void save()}
-          onShowLatest={() => void page.catchUp()}
           onToggleHistory={() => void toggleHistory()}
           onShare={openShare}
         />
+
+        {page.saveState === "conflict" ? (
+          <div role="alert" className="notice no-print bg-caution text-caution-ink">
+            <p className="min-w-60 flex-1">
+              <strong>Someone else changed this while you were writing.</strong> Which version should stay? The other
+              one goes to History.
+            </p>
+            <button type="button" className="button button-navy" onClick={() => void page.settle("keep-mine")}>
+              Keep mine
+            </button>
+            <button type="button" className="button button-sky" onClick={() => void page.settle("keep-theirs")}>
+              Use theirs
+            </button>
+          </div>
+        ) : (
+          page.outdated && (
+            <div role="alert" className="notice no-print bg-caution text-caution-ink">
+              <p className="min-w-60 flex-1">
+                <strong>Someone else just changed this.</strong> You’re looking at the text from before.
+              </p>
+              <button type="button" className="button button-navy" onClick={() => void page.catchUp()}>
+                Show the latest
+              </button>
+            </div>
+          )
+        )}
 
         <div key={doc?.id} ref={scroller} className="page" aria-busy={page.openingId !== null}>
           {doc ? (

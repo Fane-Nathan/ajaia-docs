@@ -32,8 +32,13 @@ export function useOpenDocument({ documents, notify }: Options) {
     state: saveState,
     edit,
     save,
+    settle,
+    startFrom,
   } = useAutosave(
-    (saved) => setDoc((current) => (current?.id === saved.id ? saved : current)),
+    (saved, choice) => {
+      if (choice === "keep-theirs") show(saved, "replace");
+      else setDoc((current) => (current?.id === saved.id ? saved : current));
+    },
     (message) => notify(message, "error"),
   );
 
@@ -46,11 +51,12 @@ export function useOpenDocument({ documents, notify }: Options) {
     setOpeningId(null);
     setProblem(null);
     setOutdated(false);
+    startFrom(next);
     setDoc(next);
     setTitle(next.title);
     setRevision((count) => count + 1);
     showInAddressBar(next.id, address);
-  }, []);
+  }, [startFrom]);
 
   const close = useCallback((why: Problem = null) => {
     newestRequest.current += 1;
@@ -112,7 +118,7 @@ export function useOpenDocument({ documents, notify }: Options) {
       const next = await api.getDoc(id);
       const current = latest.current;
       if (current.doc?.id !== id || current.saveState !== "saved") return;
-      if (next.contentHtml === current.doc.contentHtml && next.title === current.doc.title) setDoc(next);
+      if (next.revision === current.doc.revision && next.title === current.doc.title) setDoc(next);
       else show(next, "replace");
     } catch (error) {
       if (isAccessError(error) && latest.current.doc?.id === id) close("no-access");
@@ -173,6 +179,7 @@ export function useOpenDocument({ documents, notify }: Options) {
     close,
     catchUp,
     save,
+    settle,
     saveBeforeLeaving,
     changeText,
     changeTitle,

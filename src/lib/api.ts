@@ -1,4 +1,5 @@
 import type {
+  ConflictChoice,
   DocumentDetail,
   DocumentShare,
   DocumentsListResponse,
@@ -23,6 +24,11 @@ export function messageOf(error: unknown): string {
 /** The document is gone, or this account isn't allowed to open or change it. Trying again won't help. */
 export function isAccessError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 403 || error.status === 404);
+}
+
+/** Somebody else changed the text first. The server refused the save instead of wiping out their work. */
+export function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -79,6 +85,8 @@ export const api = {
     payload: {
       title?: string;
       contentHtml?: string;
+      basedOn?: string;
+      onConflict?: ConflictChoice;
       createSnapshot?: boolean;
       snapshotSummary?: string;
     },

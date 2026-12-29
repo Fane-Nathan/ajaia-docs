@@ -87,7 +87,7 @@ export function UploadModal({ intoTitle, onUpload, onClose }: UploadModalProps) 
 
       <p className="mt-5 text-ink-soft">
         <strong className="text-ink">Word (.docx), Markdown (.md) or plain text (.txt), 5 MB at most.</strong> Headings,
-        lists, bold, italic and underline carry over. Images and table layout don’t.
+        lists, links, bold, italic and underline carry over. Images and table layout don’t.
       </p>
     </Dialog>
   );

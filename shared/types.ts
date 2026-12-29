@@ -39,6 +39,8 @@ export interface DocumentSummary {
 
 export interface DocumentDetail extends DocumentSummary {
   contentHtml: string;
+  /** Changes whenever the text does. Sent back with an edit, it shows which text that edit was based on. */
+  revision: string;
   shares: DocumentShare[];
 }
 
@@ -52,6 +54,9 @@ export interface DocumentVersion {
   author: Pick<User, "id" | "name" | "email" | "avatarColor">;
   createdAt: string;
 }
+
+/** Two people changed the same text. One version stays in the document, and the other goes to its history. */
+export type ConflictChoice = "keep-mine" | "keep-theirs";
 
 export interface DocumentsListResponse {
   owned: DocumentSummary[];

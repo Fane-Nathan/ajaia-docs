@@ -16,8 +16,6 @@ interface DocumentHeaderProps {
   /** A document that was just created starts with its title selected, ready to be typed over. */
   isNew: boolean;
   saveState: SaveState;
-  /** Someone changed the document while this person was writing in it. */
-  outdated: boolean;
   historyOpen: boolean;
   /** Without the sidebar, the button that brings it back needs room in this corner. */
   sidebarShown: boolean;
@@ -27,7 +25,6 @@ interface DocumentHeaderProps {
   onTitleDone: () => void;
   onTitleEnter: () => void;
   onRetrySave: () => void;
-  onShowLatest: () => void;
   onToggleHistory: () => void;
   onShare: () => void;
 }
@@ -39,7 +36,6 @@ export function DocumentHeader({
   previewing,
   isNew,
   saveState,
-  outdated,
   historyOpen,
   sidebarShown,
   account,
@@ -48,7 +44,6 @@ export function DocumentHeader({
   onTitleDone,
   onTitleEnter,
   onRetrySave,
-  onShowLatest,
   onToggleHistory,
   onShare,
 }: DocumentHeaderProps) {
@@ -87,27 +82,18 @@ export function DocumentHeader({
                   </span>
                   {describeAccess(doc)}
                 </button>
-                {outdated ? (
-                  <span role="alert" className="font-semibold text-ink">
-                    Someone else just changed this.{" "}
-                    <button type="button" className="text-button" onClick={onShowLatest}>
-                      Show their version
-                    </button>
-                  </span>
-                ) : (
-                  !previewing && (
-                    <>
-                      {canEdit ? (
-                        <SaveStatus state={saveState} onRetry={onRetrySave} />
-                      ) : (
-                        <span className="max-sm:hidden">Last changed {timeAgo(doc.updatedAt)}</span>
-                      )}
-                      <span className="max-sm:hidden">
-                        {doc.wordCount === 1 ? "1 word" : `${doc.wordCount.toLocaleString("en-US")} words`}
-                      </span>
-                      {doc.sourceFilename && <span className="max-sm:hidden">Made from {doc.sourceFilename}</span>}
-                    </>
-                  )
+                {!previewing && (
+                  <>
+                    {canEdit ? (
+                      <SaveStatus state={saveState} onRetry={onRetrySave} />
+                    ) : (
+                      <span className="max-sm:hidden">Last changed {timeAgo(doc.updatedAt)}</span>
+                    )}
+                    <span className="max-sm:hidden">
+                      {doc.wordCount === 1 ? "1 word" : `${doc.wordCount.toLocaleString("en-US")} words`}
+                    </span>
+                    {doc.sourceFilename && <span className="max-sm:hidden">Made from {doc.sourceFilename}</span>}
+                  </>
                 )}
               </div>
             </>
@@ -152,7 +138,7 @@ function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void 
       </span>
     );
   }
-  return <span aria-live="polite">{state === "saved" ? "Saved" : "Saving…"}</span>;
+  return <span aria-live="polite">{state === "saved" ? "Saved" : state === "conflict" ? "Not saved" : "Saving…"}</span>;
 }
 
 function ExportMenu({ doc }: { doc: DocumentDetail }) {
