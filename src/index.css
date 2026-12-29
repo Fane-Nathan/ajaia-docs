@@ -1,156 +1,626 @@
 @import "tailwindcss";
 
-@layer base {
-  body {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #f7f8fa;
-    color: #0f172a;
+@theme {
+  --font-sans: "Schibsted Grotesk Variable", "Segoe UI", system-ui, sans-serif;
+  --font-doc: "Literata Variable", Georgia, serif;
+
+  /* Only our own colours exist, so a stray grey or purple can't creep in. */
+  --color-*: initial;
+  --color-white: #fff;
+  --color-navy: #00091f;
+  --color-navy-soft: #0c2257;
+  --color-sky: #97c2f8;
+  --color-sky-mid: #c5ddfb;
+  --color-sky-pale: #e3eefd;
+  --color-desk: #ecf2fa;
+  --color-line: #d0dcec;
+  --color-ink: #0a1633;
+  --color-ink-soft: #4a5a78;
+  --color-blue: #1c55c4;
+  --color-danger: #b3261e;
+  --color-caution: #fff1cc;
+  --color-caution-ink: #5f4300;
+}
+
+/* The page fills the window. This is all the space left between its text and the edge. */
+:root {
+  --edge: 1rem;
+
+  @media (width >= 48rem) {
+    --edge: 2rem;
   }
 }
 
-/* Tiptap / ProseMirror Editorial Document Styles */
-.ajaia-editor .ProseMirror {
+@layer base {
+  body {
+    @apply bg-desk font-sans text-sm text-ink antialiased;
+  }
+
+  button:not(:disabled),
+  [role="menuitem"],
+  [role="menuitemradio"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blue);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-sky);
+  }
+}
+
+@layer components {
+  /* ---------- Buttons and fields ---------- */
+
+  .button {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-sm px-3 text-sm font-semibold whitespace-nowrap transition-colors;
+
+    &:disabled {
+      @apply cursor-not-allowed opacity-50;
+    }
+  }
+
+  .button-navy {
+    @apply bg-navy text-white;
+
+    &:hover:not(:disabled) {
+      @apply bg-navy-soft;
+    }
+  }
+
+  .button-sky {
+    @apply bg-sky text-navy;
+
+    &:hover:not(:disabled) {
+      @apply bg-sky-mid;
+    }
+  }
+
+  .button-plain {
+    &:hover:not(:disabled),
+    &[data-state="open"],
+    &[aria-pressed="true"] {
+      @apply bg-sky-mid;
+    }
+  }
+
+  .button-danger {
+    @apply bg-danger text-white;
+
+    &:hover:not(:disabled) {
+      @apply bg-ink;
+    }
+  }
+
+  .icon-button {
+    @apply inline-flex size-9 shrink-0 items-center justify-center rounded-sm transition-colors hover:bg-sky-mid;
+  }
+
+  .text-button {
+    @apply font-semibold underline decoration-current/40 underline-offset-3 hover:decoration-current;
+  }
+
+  .field {
+    @apply h-10 w-full min-w-0 rounded-sm border border-ink-soft/50 bg-white px-3 placeholder:text-ink-soft;
+
+    &:focus {
+      @apply border-blue outline-2 -outline-offset-1 outline-blue;
+    }
+
+    &[aria-invalid="true"] {
+      @apply border-danger outline-danger;
+    }
+  }
+
+  /* People are round and documents are square, so the two never get mixed up. */
+  .avatar {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full font-bold;
+    background: color-mix(in oklab, var(--person) 30%, white);
+    color: color-mix(in oklab, var(--person) 45%, var(--color-navy));
+  }
+
+  /* ---------- Sidebar ---------- */
+
+  .sidebar {
+    @apply flex w-76 shrink-0 flex-col bg-navy text-sky-pale;
+
+    :focus-visible {
+      outline-color: var(--color-sky);
+    }
+
+    .icon-button:hover {
+      @apply bg-navy-soft;
+    }
+
+    @media (width < 48rem) {
+      @apply invisible fixed inset-y-0 left-0 z-40 -translate-x-full transition-[translate,visibility] duration-200;
+
+      &[data-open="true"] {
+        @apply visible translate-x-0;
+      }
+    }
+  }
+
+  .sidebar-scroll {
+    @apply flex-1 overflow-y-auto pb-8;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to top, transparent, black 2rem);
+  }
+
+  .sidebar-heading {
+    @apply px-5 pt-6 pb-2 font-semibold text-sky;
+  }
+
+  /* One button in one place, whether the sidebar is there or not, so a second click always undoes the first. */
+  .sidebar-toggle {
+    @apply absolute top-4 left-3 z-20 inline-flex size-9 items-center justify-center rounded-sm transition-colors hover:bg-sky-mid max-md:hidden;
+
+    &[aria-expanded="true"] {
+      @apply text-sky-pale hover:bg-navy-soft;
+
+      &:focus-visible {
+        outline-color: var(--color-sky);
+      }
+
+      &::after {
+        @apply bg-white text-ink;
+      }
+    }
+  }
+
+  /* The open document is a tab: it's as white as the page and curves into it, so the two visibly belong together. */
+  .tab {
+    @apply relative ml-2 rounded-l-sm;
+
+    &:hover:not([data-active="true"]) {
+      @apply bg-navy-soft/60;
+    }
+
+    &[data-active="true"] {
+      @apply bg-white text-ink;
+
+      :focus-visible {
+        outline-color: var(--color-blue);
+      }
+
+      &::before,
+      &::after {
+        @apply pointer-events-none absolute right-0 size-2.5;
+        content: "";
+      }
+
+      &::before {
+        bottom: 100%;
+        background: radial-gradient(circle at 0 0, transparent 9.5px, white 10px);
+      }
+
+      &::after {
+        top: 100%;
+        background: radial-gradient(circle at 0 100%, transparent 9.5px, white 10px);
+      }
+    }
+  }
+
+  .tab-target {
+    @apply block w-full rounded-l-sm py-2.5 pr-10 pl-3 text-left -outline-offset-2;
+  }
+
+  .tab-meta {
+    @apply mt-1 flex items-center gap-1.5 text-[0.8125rem] text-sky-mid/80;
+
+    [data-active="true"] & {
+      @apply text-ink-soft;
+    }
+  }
+
+  .tab-delete {
+    @apply absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-sm text-sky-mid transition-opacity;
+
+    [data-active="true"] & {
+      @apply text-ink-soft;
+    }
+
+    &:hover {
+      @apply bg-danger text-white;
+    }
+
+    /* Hidden until wanted, but only where there is a pointer that can hover. */
+    @media (hover: hover) {
+      @apply opacity-0;
+
+      .tab:hover &,
+      .tab:focus-within & {
+        @apply opacity-100;
+      }
+    }
+  }
+
+  /* ---------- The page ---------- */
+
+  .page {
+    @apply @container flex flex-1 flex-col overflow-x-hidden overflow-y-auto bg-white;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-sky) transparent;
+  }
+
+  /* Passes the height of the page down to the text, however little of it there is. */
+  .fill {
+    @apply flex shrink-0 grow flex-col;
+  }
+
+  .title-field {
+    @apply -ml-2 block w-[calc(100%+--spacing(2))] rounded-sm bg-transparent px-2 text-xl font-bold text-ellipsis;
+
+    &:not(:read-only):hover {
+      @apply bg-white/70;
+    }
+
+    &:not(:read-only):focus {
+      @apply bg-white outline-2 outline-offset-0 outline-blue;
+    }
+
+    &:read-only {
+      @apply cursor-default outline-none;
+    }
+  }
+
+  /* Across the top of the page: the tools if you can edit, and the reason why not if you can't. */
+  .strip {
+    @apply sticky top-0 z-10;
+  }
+
+  .notice {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-2 px-(--edge) py-2.5;
+  }
+
+  /* Shares its colour with the header, which leaves the white to the text alone. The icons line up with that text. */
+  .toolbar {
+    @apply flex flex-wrap items-center border-b border-line bg-desk px-[calc(var(--edge)-0.5rem)] pb-1.5;
+  }
+
+  .tool {
+    @apply relative inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm px-1.5 transition-colors;
+
+    svg {
+      @apply size-4;
+    }
+
+    &:hover:not(:disabled),
+    &[data-state="open"] {
+      @apply bg-sky-mid/60;
+    }
+
+    &[aria-pressed="true"] {
+      @apply bg-sky-mid;
+    }
+
+    &:disabled {
+      @apply cursor-default text-ink-soft/45;
+    }
+  }
+
+  /* Tips grow towards the middle of the window, so the ones at the sides aren't cut off. */
+  [data-tip]:hover::after {
+    @apply pointer-events-none absolute top-full left-0 z-20 mt-2 rounded-sm bg-navy px-2 py-1 text-[0.8125rem] font-medium whitespace-nowrap text-white;
+    content: attr(data-tip);
+    animation: appear 120ms 350ms both;
+  }
+
+  .tips-from-right [data-tip]:hover::after {
+    @apply right-0 left-auto;
+  }
+
+  .tool-text {
+    @apply px-2 font-semibold;
+  }
+
+  /* B, I, U and S are set in the document's own typeface, so each button shows exactly what it does. */
+  .glyph {
+    @apply font-doc text-[1.0625rem] leading-none;
+  }
+
+  /* ---------- Menus, dialogs and messages ---------- */
+
+  .menu {
+    @apply z-50 rounded-sm bg-white p-1.5 text-ink;
+    box-shadow: 0 0 0 1px var(--color-line), 0 16px 40px -12px rgb(10 22 51 / 0.35);
+    animation: appear 120ms;
+  }
+
+  .menu-item {
+    @apply flex items-center gap-3 rounded-sm px-3 py-2 outline-none;
+
+    &[data-highlighted] {
+      @apply bg-sky-pale;
+    }
+
+    &[data-disabled] {
+      @apply opacity-50;
+    }
+  }
+
+  .dialog {
+    @apply m-auto w-[calc(100%-2rem)] max-w-xl rounded-sm bg-white p-0 text-ink;
+    box-shadow: 0 32px 80px -16px rgb(0 9 31 / 0.6);
+
+    &::backdrop {
+      background: rgb(0 9 31 / 0.55);
+    }
+
+    &[open] {
+      animation: rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+
+  .toast {
+    @apply rounded-sm bg-navy px-4 py-2.5 font-medium text-white;
+    box-shadow: 0 12px 32px -8px rgb(0 9 31 / 0.5);
+    animation: rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .toast-error {
+    @apply bg-danger;
+  }
+
+  /* One choice out of a few, shown side by side. */
+  .segments {
+    @apply flex shrink-0 overflow-hidden rounded-sm border border-ink-soft/50;
+
+    label {
+      @apply cursor-pointer px-3 py-1.5 font-medium hover:bg-sky-pale;
+
+      & + label {
+        @apply border-l border-ink-soft/50;
+      }
+
+      &:has(:checked) {
+        @apply bg-navy text-white;
+      }
+
+      &:has(:focus-visible) {
+        @apply outline-2 -outline-offset-3 outline-sky;
+      }
+    }
+
+    &:disabled label {
+      @apply cursor-progress opacity-60;
+    }
+  }
+
+  .dropzone {
+    @apply flex flex-col items-center gap-3 rounded-sm border-2 border-dashed border-sky bg-sky-pale/50 px-6 py-10 text-center transition-colors;
+
+    &[data-over="true"] {
+      @apply border-blue bg-sky-mid;
+    }
+  }
+
+  /* ---------- Loading ---------- */
+
+  .placeholder-line {
+    @apply block h-3 rounded-sm bg-line;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  /* Quick loads never show a loading state at all, which feels faster than flashing one. */
+  .late {
+    animation: appear 200ms 250ms both;
+  }
+}
+
+/* ---------- The document's own typography, in the editor, in History and on paper ---------- */
+
+.doc-text {
+  /* The space around the text belongs to it, so a click anywhere on the page puts the cursor in the nearest line. */
+  flex-grow: 1;
+  padding: 1.5rem var(--edge) 6rem;
   outline: none;
-  min-height: 540px;
-  font-size: 15.5px;
-  line-height: 1.72;
-  color: #1e293b;
-  word-wrap: break-word;
+  font-family: var(--font-doc);
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+
+  /* Lines get long on a page this wide. Larger letters make them easier to follow. */
+  @media (width >= 64rem) {
+    font-size: 1.125rem;
+  }
+
+  > * + * {
+    margin-top: 0.9em;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 650;
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-size: 2.125rem;
+    line-height: 1.18;
+    letter-spacing: -0.015em;
+  }
+
+  h2 {
+    font-size: 1.4375rem;
+    line-height: 1.3;
+    letter-spacing: -0.008em;
+  }
+
+  h3 {
+    font-size: 1.125rem;
+    line-height: 1.4;
+  }
+
+  > * + h1,
+  > * + h2 {
+    margin-top: 1.7em;
+  }
+
+  > * + h3 {
+    margin-top: 1.5em;
+  }
+
+  > :is(h1, h2, h3) + * {
+    margin-top: 0.55em;
+  }
+
+  ul,
+  ol {
+    padding-left: 1.5em;
+  }
+
+  ul {
+    list-style: disc;
+
+    ul {
+      list-style: circle;
+    }
+  }
+
+  ol {
+    list-style: decimal;
+
+    ol {
+      list-style: lower-alpha;
+    }
+  }
+
+  li + li,
+  li > :is(ul, ol) {
+    margin-top: 0.35em;
+  }
+
+  li::marker {
+    color: var(--color-ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  blockquote {
+    border-left: 3px solid var(--color-sky);
+    padding-left: 1.1em;
+    color: var(--color-ink-soft);
+
+    > * + * {
+      margin-top: 0.6em;
+    }
+  }
+
+  code {
+    border-radius: 3px;
+    background: var(--color-sky-pale);
+    padding: 0.12em 0.35em;
+    font-family: "Cascadia Code", ui-monospace, Consolas, monospace;
+    font-size: 0.86em;
+  }
+
+  pre {
+    overflow-x: auto;
+    border-radius: 4px;
+    background: var(--color-navy);
+    padding: 1em 1.2em;
+    color: var(--color-sky-pale);
+    line-height: 1.55;
+
+    code {
+      background: none;
+      padding: 0;
+    }
+  }
+
+  hr {
+    margin-block: 2em;
+    border-top: 1px solid var(--color-line);
+
+    &.ProseMirror-selectednode {
+      border-color: var(--color-blue);
+    }
+  }
+
+  a {
+    color: var(--color-blue);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+
+  .selected {
+    background: var(--color-sky);
+  }
+
+  u {
+    text-underline-offset: 0.18em;
+  }
+
+  &.ProseMirror-focused p.is-editor-empty:first-child::before,
+  p.is-editor-empty:first-child::before {
+    float: left;
+    height: 0;
+    color: var(--color-ink-soft);
+    content: attr(data-placeholder);
+    pointer-events: none;
+  }
 }
 
-.ajaia-editor .ProseMirror p.is-editor-empty:first-child::before {
-  content: attr(data-placeholder);
-  float: left;
-  color: #94a3b8;
-  pointer-events: none;
-  height: 0;
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 
-.ajaia-editor .ProseMirror h1 {
-  font-size: 1.875rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
-  color: #0f172a;
-  margin-top: 1.5rem;
-  margin-bottom: 0.75rem;
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
 }
 
-.ajaia-editor .ProseMirror h1:first-child {
-  margin-top: 0;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
-.ajaia-editor .ProseMirror h2 {
-  font-size: 1.375rem;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
-  color: #0f172a;
-  margin-top: 1.4rem;
-  margin-bottom: 0.55rem;
-}
-
-.ajaia-editor .ProseMirror h3 {
-  font-size: 1.125rem;
-  font-weight: 600;
-  line-height: 1.35;
-  color: #1e293b;
-  margin-top: 1.15rem;
-  margin-bottom: 0.4rem;
-}
-
-.ajaia-editor .ProseMirror p {
-  margin-bottom: 0.75rem;
-}
-
-.ajaia-editor .ProseMirror ul {
-  list-style-type: disc;
-  padding-left: 1.5rem;
-  margin-bottom: 0.85rem;
-}
-
-.ajaia-editor .ProseMirror ol {
-  list-style-type: decimal;
-  padding-left: 1.5rem;
-  margin-bottom: 0.85rem;
-}
-
-.ajaia-editor .ProseMirror li {
-  margin-bottom: 0.3rem;
-}
-
-.ajaia-editor .ProseMirror li > p {
-  margin-bottom: 0.15rem;
-}
-
-.ajaia-editor .ProseMirror blockquote {
-  border-left: 3px solid #3b5bdb;
-  background-color: #f8fafc;
-  padding: 0.65rem 1rem;
-  margin: 1rem 0;
-  border-radius: 0 0.5rem 0.5rem 0;
-  color: #475569;
-  font-style: italic;
-}
-
-.ajaia-editor .ProseMirror blockquote p:last-child {
-  margin-bottom: 0;
-}
-
-.ajaia-editor .ProseMirror code {
-  background-color: #f1f5f9;
-  color: #3b5bdb;
-  padding: 0.12rem 0.38rem;
-  border-radius: 0.3rem;
-  font-size: 0.88em;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.ajaia-editor .ProseMirror pre {
-  background-color: #0f172a;
-  color: #f8fafc;
-  padding: 0.9rem 1.1rem;
-  border-radius: 0.6rem;
-  overflow-x: auto;
-  margin: 1rem 0;
-}
-
-.ajaia-editor .ProseMirror pre code {
-  background: transparent;
-  color: inherit;
-  padding: 0;
-}
-
-.ajaia-editor .ProseMirror hr {
-  border: none;
-  border-top: 1px solid #e2e8f0;
-  margin: 1.5rem 0;
-}
-
-.ajaia-editor .ProseMirror a {
-  color: #3b5bdb;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.ajaia-editor .ProseMirror u {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-/* Clean Print / Save-as-PDF Mode */
 @media print {
+  @page {
+    margin: 1in;
+  }
+
   .no-print {
     display: none !important;
   }
+
   body {
-    background: white !important;
+    background: white;
   }
-  .print-paper {
-    box-shadow: none !important;
-    border: none !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
+
+  /* On screen only the page scrolls. On paper everything has to be laid out, or only the first screenful prints. */
+  .app-frame,
+  .app-frame > main,
+  .page,
+  .fill {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .doc-text {
+    padding: 0;
+    font-size: 11.5pt;
+
+    :is(h1, h2, h3) {
+      break-after: avoid;
+    }
+
+    :is(blockquote, pre, li) {
+      break-inside: avoid;
+    }
   }
 }

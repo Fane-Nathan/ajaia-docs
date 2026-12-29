@@ -1,284 +1,211 @@
-import { useState, type FormEvent } from "react";
-import { AlertCircle, ArrowRightLeft, Lock, Shield, Trash2, UserPlus, X } from "lucide-react";
+import { Link2 } from "lucide-react";
+import { useState } from "react";
 import type { DocumentDetail, SharePermission, User } from "../../shared/types";
+import { firstName } from "../lib/format";
 import { Avatar } from "./Avatar";
+import { Dialog } from "./Dialog";
+
+type Access = SharePermission | "none";
 
 interface ShareModalProps {
-  open: boolean;
   doc: DocumentDetail;
   currentUser: User;
-  allUsers: User[];
-  onClose: () => void;
+  users: User[];
   onShare: (email: string, permission: SharePermission) => Promise<void>;
   onRevoke: (userId: string) => Promise<void>;
-  onSwitchUser: (email: string) => Promise<void>;
+  onLeave: () => void;
+  onSwitchAccount: (email: string) => void;
+  onCopyLink: () => void;
+  onClose: () => void;
 }
 
-export function ShareModal({
-  open,
-  doc,
-  currentUser,
-  allUsers,
-  onClose,
-  onShare,
-  onRevoke,
-  onSwitchUser,
-}: ShareModalProps) {
-  const [email, setEmail] = useState("");
-  const [permission, setPermission] = useState<SharePermission>("editor");
-  const [submitting, setSubmitting] = useState(false);
+/** Everyone in the workspace with their access to this document, so nobody has to remember who was invited. */
+export function ShareModal(props: ShareModalProps) {
+  const { doc, currentUser, users, onLeave, onSwitchAccount, onCopyLink, onClose } = props;
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!open) return null;
-
   const isOwner = doc.access === "owner";
-  const sharedUserIds = new Set(doc.shares.map((s) => s.userId));
-  const unsharedTeammates = allUsers.filter((u) => u.id !== doc.owner.id && !sharedUserIds.has(u.id));
+  const accessOf = (person: User): Access =>
+    doc.shares.find((share) => share.userId === person.id)?.permission ?? "none";
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!email.trim()) return;
+  const wanted = search.trim().toLowerCase();
+  const others = users.filter((person) => person.id !== doc.owner.id);
+  const listed = (isOwner ? others : others.filter((person) => accessOf(person) !== "none"))
+    .filter((person) => `${person.name} ${person.email}`.toLowerCase().includes(wanted))
+    .sort((a, b) => Number(accessOf(a) === "none") - Number(accessOf(b) === "none"));
+
+  const attempt = async (action: () => Promise<void>) => {
+    setBusy(true);
     setError(null);
-    setSubmitting(true);
     try {
-      await onShare(email.trim(), permission);
-      setEmail("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update sharing.");
+      await action();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "That didn't work. Try again.");
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleRoleChange = async (targetEmail: string, nextPerm: SharePermission) => {
-    setError(null);
-    setSubmitting(true);
-    try {
-      await onShare(targetEmail, nextPerm);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update permission.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleRevoke = async (userId: string) => {
-    setError(null);
-    setSubmitting(true);
-    try {
-      await onRevoke(userId);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not remove collaborator.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const changeAccess = (person: Pick<User, "id" | "email">, access: Access) =>
+    attempt(() => (access === "none" ? props.onRevoke(person.id) : props.onShare(person.email, access)));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-base font-bold text-slate-900">Share “{doc.title}”</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {isOwner
-                ? "Grant teammate edit or view-only access. Permissions are enforced server-side."
-                : `Owned by ${doc.owner.name}. Only the owner can invite or revoke collaborators.`}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Close share dialog"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog title={isOwner ? `Share “${doc.title}”` : `Who can open “${doc.title}”`} onClose={onClose}>
+      {isOwner && (
+        <input
+          className="field"
+          aria-label="Find someone by name or email"
+          placeholder="Find someone by name or email"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setError(null);
+          }}
+          data-focus-first
+        />
+      )}
 
-        {/* Invite Form (Owner only) */}
-        {isOwner && (
-          <form onSubmit={handleSubmit} className="mt-4">
-            <div className="flex gap-2">
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter teammate email (e.g. maya@ajaia.dev)"
-                className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#3B5BDB] focus:outline-none"
+      {error && (
+        <p role="alert" className="mt-3 font-medium text-danger">
+          {error}
+        </p>
+      )}
+
+      <ul className="-mx-2 mt-3 max-h-80 overflow-y-auto px-2">
+        {!wanted && (
+          <PersonRow person={doc.owner} note={doc.owner.id === currentUser.id ? "you" : undefined}>
+            <span className="font-medium">Owner</span>
+          </PersonRow>
+        )}
+        {listed.map((person) => (
+          <PersonRow
+            key={person.id}
+            person={person}
+            note={person.id === currentUser.id ? "you" : undefined}
+            onSwitch={
+              person.id !== currentUser.id && accessOf(person) !== "none"
+                ? () => onSwitchAccount(person.email)
+                : undefined
+            }
+          >
+            {isOwner ? (
+              <AccessPicker
+                name={person.name}
+                value={accessOf(person)}
+                disabled={busy}
+                onChange={(access) => void changeAccess(person, access)}
               />
-              <select
-                aria-label="Permission level"
-                value={permission}
-                onChange={(e) => setPermission(e.target.value as SharePermission)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-[#3B5BDB] focus:outline-none"
-              >
-                <option value="editor">Can edit</option>
-                <option value="viewer">Can view</option>
-              </select>
-              <button
-                type="submit"
-                disabled={submitting || !email.trim()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#3B5BDB] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#364FC7] disabled:opacity-50"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                Share
-              </button>
-            </div>
-
-            {unsharedTeammates.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-slate-400">Quick add:</span>
-                {unsharedTeammates.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => setEmail(u.email)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 transition hover:border-[#3B5BDB]/50 hover:bg-indigo-50"
-                  >
-                    <Avatar user={u} size="xs" />
-                    {u.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </form>
-        )}
-
-        {error && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* People with access */}
-        <div className="mt-5">
-          <div className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-            People with access
-          </div>
-          <div className="mt-2.5 divide-y divide-slate-100 rounded-xl border border-slate-200/80">
-            {/* Owner row */}
-            <div className="flex items-center justify-between px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5">
-                <Avatar user={doc.owner} size="sm" />
-                <div>
-                  <div className="text-xs font-semibold text-slate-900">
-                    {doc.owner.name}{" "}
-                    {doc.owner.id === currentUser.id && (
-                      <span className="font-normal text-slate-400">(you)</span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-500">{doc.owner.email}</div>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#3B5BDB]">
-                <Shield className="h-3 w-3" /> Owner
-              </span>
-            </div>
-
-            {/* Collaborator rows */}
-            {doc.shares.length === 0 ? (
-              <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-slate-400">
-                <Lock className="h-3.5 w-3.5" /> Private to owner — not shared with anyone yet.
-              </div>
             ) : (
-              doc.shares.map((s) => (
-                <div key={s.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Avatar user={s} size="sm" />
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-slate-900">
-                        {s.name}{" "}
-                        {s.userId === currentUser.id && (
-                          <span className="font-normal text-slate-400">(you)</span>
-                        )}
-                      </div>
-                      <div className="truncate text-[11px] text-slate-500">{s.email}</div>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {s.userId !== currentUser.id && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          onClose();
-                          await onSwitchUser(s.email);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-[#3B5BDB]/50 hover:text-[#3B5BDB]"
-                        title={`Switch active account to ${s.name} to preview their access`}
-                      >
-                        <ArrowRightLeft className="h-3 w-3" />
-                        Test as
-                      </button>
-                    )}
-
-                    {isOwner ? (
-                      <>
-                        <select
-                          aria-label={`Permission for ${s.name}`}
-                          value={s.permission}
-                          disabled={submitting}
-                          onChange={(e) => handleRoleChange(s.email, e.target.value as SharePermission)}
-                          className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 focus:border-[#3B5BDB] focus:outline-none"
-                        >
-                          <option value="editor">Can edit</option>
-                          <option value="viewer">Can view</option>
-                        </select>
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => handleRevoke(s.userId)}
-                          className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                          title={`Revoke ${s.name}'s access`}
-                          aria-label={`Remove ${s.name}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </>
-                    ) : (
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          s.permission === "editor"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {s.permission === "editor" ? "Can edit" : "Can view"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))
+              <span className="font-medium">{accessOf(person) === "editor" ? "Can edit" : "Can view"}</span>
             )}
-          </div>
-        </div>
+          </PersonRow>
+        ))}
+      </ul>
 
-        <div className="mt-5 flex items-center justify-between">
-          {!isOwner ? (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => handleRevoke(currentUser.id)}
-              className="text-xs font-medium text-red-600 hover:underline"
-            >
-              Remove from my Shared list
-            </button>
-          ) : (
-            <span className="text-[11px] text-slate-400">
-              Tip: click “Test as” to verify Editor vs Viewer enforcement.
-            </span>
+      {/* The list may be out of date, so an address that isn't on it still goes to the server to decide. */}
+      {isOwner && listed.length === 0 && (
+        <div className="mt-1">
+          <p>Nobody here matches “{search.trim()}”.</p>
+          {wanted.includes("@") && (
+            <div className="mt-3 flex gap-2">
+              {(["viewer", "editor"] as const).map((permission) => (
+                <button
+                  key={permission}
+                  type="button"
+                  className="button button-sky"
+                  disabled={busy}
+                  onClick={() => void attempt(() => props.onShare(search.trim(), permission).then(() => setSearch("")))}
+                >
+                  Invite to {permission === "editor" ? "edit" : "view"}
+                </button>
+              ))}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            Done
-          </button>
         </div>
+      )}
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
+        <div className="flex items-center gap-3">
+          <button type="button" className="button button-sky" onClick={onCopyLink}>
+            <Link2 className="size-4" />
+            Copy link
+          </button>
+          <span className="text-ink-soft">Opens only for people with access.</span>
+        </div>
+        {!isOwner && (
+          <button type="button" className="text-button text-danger" onClick={onLeave}>
+            Leave this document
+          </button>
+        )}
       </div>
-    </div>
+    </Dialog>
+  );
+}
+
+interface PersonRowProps {
+  person: Pick<User, "name" | "email" | "avatarColor">;
+  note?: string;
+  onSwitch?: () => void;
+  children: React.ReactNode;
+}
+
+function PersonRow({ person, note, onSwitch, children }: PersonRowProps) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+      <Avatar user={person} size="md" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">
+          {person.name}
+          {note && <span className="font-normal text-ink-soft"> ({note})</span>}
+        </p>
+        <p className="truncate text-[0.8125rem] text-ink-soft">
+          {person.email}
+          {onSwitch && (
+            <>
+              {" · "}
+              <button type="button" className="text-button text-ink" onClick={onSwitch}>
+                Test as {firstName(person.name)}
+              </button>
+            </>
+          )}
+        </p>
+      </div>
+      {children}
+    </li>
+  );
+}
+
+const CHOICES: { value: Access; label: string }[] = [
+  { value: "none", label: "No access" },
+  { value: "viewer", label: "Can view" },
+  { value: "editor", label: "Can edit" },
+];
+
+interface AccessPickerProps {
+  name: string;
+  value: Access;
+  disabled: boolean;
+  onChange: (access: Access) => void;
+}
+
+function AccessPicker({ name, value, disabled, onChange }: AccessPickerProps) {
+  return (
+    <fieldset className="segments" disabled={disabled}>
+      <legend className="sr-only">What {name} can do</legend>
+      {CHOICES.map((choice) => (
+        <label key={choice.value}>
+          <input
+            type="radio"
+            className="sr-only"
+            name={`access-${name}`}
+            checked={value === choice.value}
+            onChange={() => onChange(choice.value)}
+          />
+          {choice.label}
+        </label>
+      ))}
+    </fieldset>
   );
 }

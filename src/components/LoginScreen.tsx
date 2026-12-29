@@ -1,160 +1,116 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, FileText, ShieldCheck, Upload, Users } from "lucide-react";
 import type { User } from "../../shared/types";
 import { Avatar } from "./Avatar";
+import { Logo } from "./Logo";
 
 interface LoginScreenProps {
   users: User[];
-  loading: boolean;
   error: string | null;
-  onSelectUser: (email: string) => Promise<void>;
-  onCreateUser: (email: string, name: string, roleTitle: string) => Promise<void>;
+  onSignIn: (account: { email: string; name?: string; roleTitle?: string }) => Promise<void>;
 }
 
-export function LoginScreen({
-  users,
-  loading,
-  error,
-  onSelectUser,
-  onCreateUser,
-}: LoginScreenProps) {
-  const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [roleTitle, setRoleTitle] = useState("Product Team");
+/** What each seeded account is good for trying. Accounts people add themselves show their role instead. */
+const TRY_AS: Record<string, string> = {
+  "felix@ajaia.dev": "Owns the product brief. Maya can edit it, Alex can only read it.",
+  "maya@ajaia.dev": "Can edit Felix’s brief, and shares a document of her own.",
+  "alex@ajaia.dev": "Can read what the others share, but not change it.",
+};
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!email.trim() || !name.trim()) return;
-    await onCreateUser(email.trim(), name.trim(), roleTitle.trim());
+export function LoginScreen({ users, error, onSignIn }: LoginScreenProps) {
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+
+  const signIn = async (account: Parameters<LoginScreenProps["onSignIn"]>[0]) => {
+    setBusy(true);
+    await onSignIn(account);
+    setBusy(false);
+  };
+
+  const addAccount = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const read = (name: string) => String(fields.get(name) ?? "").trim();
+    void signIn({ email: read("email"), name: read("name"), roleTitle: read("roleTitle") || undefined });
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-[#F7F8FA] to-indigo-50/50 p-6">
-      <div className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-lg ring-1 ring-slate-200/80">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3B5BDB] text-white shadow-sm">
-            <FileText className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">Ajaia Docs</h1>
-            <p className="text-sm text-slate-500">Lightweight collaborative document workspace</p>
-          </div>
+    <main className="grid min-h-screen bg-navy text-white lg:grid-cols-2">
+      <div className="flex flex-col gap-12 px-6 py-8 sm:px-12 lg:sticky lg:top-0 lg:h-screen lg:px-16 lg:py-14">
+        <p className="flex items-center gap-3 text-xl font-bold">
+          <Logo className="size-8" />
+          Ajaia Docs
+        </p>
+        <div className="my-auto">
+          <h1 className="max-w-lg text-4xl leading-[1.08] font-bold tracking-tight text-balance sm:text-5xl">
+            Write it, share it, and choose who can change it.
+          </h1>
+          <p className="mt-5 max-w-md text-base text-sky-mid">
+            This is a demo, so there are no passwords. Pick an account to see the same workspace through that person’s
+            eyes, and switch whenever you like.
+          </p>
         </div>
+      </div>
 
-        <div className="mt-6 grid grid-cols-3 gap-2.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-          <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 shrink-0 text-[#3B5BDB]" />
-            <span>Rich-text + versions</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Upload className="h-4 w-4 shrink-0 text-[#3B5BDB]" />
-            <span>.md, .txt, .docx import</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 shrink-0 text-[#3B5BDB]" />
-            <span>Owner / Editor / Viewer</span>
-          </div>
-        </div>
+      <div className="flex flex-col justify-center bg-desk px-6 py-10 text-ink sm:px-12 lg:px-16">
+        <div className="w-full max-w-lg">
+          {error && (
+            <p role="alert" className="mb-5 font-semibold text-danger">
+              {error}
+            </p>
+          )}
 
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        <div className="mt-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-              Demo Team Accounts
-            </h2>
-            <span className="inline-flex items-center gap-1 text-xs text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5" /> Signed cookie session
-            </span>
-          </div>
-          <div className="mt-3 space-y-2">
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                disabled={loading}
-                onClick={() => onSelectUser(u.email)}
-                className="group flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-[#3B5BDB]/50 hover:bg-indigo-50/30 disabled:opacity-50"
-              >
-                <div className="flex items-center gap-3">
-                  <Avatar user={u} size="md" />
-                  <div>
-                    <div className="font-semibold text-slate-900">{u.name}</div>
-                    <div className="text-xs text-slate-500">
-                      {u.email} · {u.roleTitle}
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#3B5BDB]" />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-6 border-t border-slate-100 pt-5">
-          {!showCreate ? (
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="text-sm font-medium text-[#3B5BDB] hover:underline"
-            >
-              + Create another workspace user to test sharing
-            </button>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-3">
-              <div className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                New Workspace Account
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  placeholder="Display name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-[#3B5BDB] focus:outline-none"
-                />
-                <input
-                  type="text"
-                  placeholder="Role (e.g. Designer)"
-                  value={roleTitle}
-                  onChange={(e) => setRoleTitle(e.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-[#3B5BDB] focus:outline-none"
-                />
-              </div>
-              <input
-                type="email"
-                required
-                placeholder="teammate@ajaia.dev"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-[#3B5BDB] focus:outline-none"
-              />
-              <div className="flex items-center justify-end gap-2">
+          {/* Visitors can add accounts, so the list may get long. The way to add one stays in view. */}
+          <ul className="-m-1 max-h-[60vh] space-y-3 overflow-y-auto p-1">
+            {users.map((person) => (
+              <li key={person.id}>
                 <button
                   type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+                  className="flex w-full items-center gap-4 rounded-sm bg-white p-4 text-left outline-line hover:outline-2 hover:outline-blue disabled:opacity-60"
+                  disabled={busy}
+                  onClick={() => void signIn({ email: person.email })}
                 >
-                  Cancel
+                  <Avatar user={person} size="md" />
+                  <span className="min-w-0">
+                    <span className="block text-base font-bold">{person.name}</span>
+                    <span className="block text-ink-soft">{TRY_AS[person.email] ?? person.roleTitle}</span>
+                  </span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="rounded-lg bg-[#3B5BDB] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#364FC7] disabled:opacity-50"
-                >
-                  Create &amp; Sign In
+              </li>
+            ))}
+          </ul>
+
+          {adding ? (
+            <form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={addAccount}>
+              <TextField label="Name" name="name" minLength={2} maxLength={80} required autoFocus />
+              <TextField label="Role (optional)" name="roleTitle" maxLength={60} />
+              <div className="sm:col-span-2">
+                <TextField label="Email" name="email" type="email" required />
+              </div>
+              <div className="flex gap-2 sm:col-span-2">
+                <button type="submit" className="button button-navy" disabled={busy}>
+                  Add and sign in
+                </button>
+                <button type="button" className="button button-plain" onClick={() => setAdding(false)}>
+                  Cancel
                 </button>
               </div>
             </form>
+          ) : (
+            <button type="button" className="text-button mt-6" onClick={() => setAdding(true)}>
+              Add another account
+            </button>
           )}
         </div>
       </div>
-    </div>
+    </main>
+  );
+}
+
+function TextField({ label, ...input }: { label: string } & React.ComponentProps<"input">) {
+  return (
+    <label className="block font-semibold">
+      {label}
+      <input className="field mt-1.5 font-normal" {...input} />
+    </label>
   );
 }

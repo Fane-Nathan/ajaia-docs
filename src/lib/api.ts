@@ -16,6 +16,15 @@ export class ApiError extends Error {
   }
 }
 
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "Something went wrong. Try again.";
+}
+
+/** The document is gone, or this account isn't allowed to open or change it. Trying again won't help. */
+export function isAccessError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 403 || error.status === 404);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: "same-origin",
@@ -24,6 +33,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers ?? {}),
     },
+  }).catch(() => {
+    // The browser's own wording for this is "Failed to fetch".
+    throw new ApiError("Ajaia Docs can't be reached. Check your connection.", 0);
   });
 
   if (!res.ok) {

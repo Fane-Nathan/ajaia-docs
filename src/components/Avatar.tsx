@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { User } from "../../shared/types";
 
 interface AvatarProps {
@@ -6,27 +7,27 @@ interface AvatarProps {
 }
 
 function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const first = words[0]?.[0] ?? "?";
+  const last = words.length > 1 ? (words.at(-1)?.[0] ?? "") : "";
+  return (first + last).toUpperCase();
 }
 
-const SIZE_CLASSES = {
-  xs: "h-5 w-5 text-[10px]",
-  sm: "h-7 w-7 text-xs",
-  md: "h-9 w-9 text-sm",
+const SIZES = {
+  xs: "size-5 text-xs",
+  sm: "size-7 text-xs",
+  md: "size-10 text-sm",
 };
 
+/** Always shown next to the person's name, so screen readers skip it. */
 export function Avatar({ user, size = "sm" }: AvatarProps) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-white ${SIZE_CLASSES[size]}`}
-      style={{ backgroundColor: user.avatarColor }}
-      title={user.name}
+      className={`avatar ${SIZES[size]}`}
+      style={{ "--person": user.avatarColor } as CSSProperties}
       aria-hidden="true"
     >
-      {initials(user.name)}
+      {size === "xs" ? initials(user.name)[0] : initials(user.name)}
     </span>
   );
 }

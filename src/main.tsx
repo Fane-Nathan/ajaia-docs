@@ -1,7 +1,10 @@
+import "@fontsource-variable/literata/wght-italic.css";
+import "@fontsource-variable/literata/wght.css";
+import "@fontsource-variable/schibsted-grotesk/wght.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./index.css";
 import { App } from "./App";
+import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
