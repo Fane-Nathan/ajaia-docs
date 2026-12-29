@@ -4,6 +4,8 @@
 
 **Try it:** https://ajaia-docs.felnat-surjo.workers.dev (no sign-up, no password)
 
+**Code:** https://github.com/Fane-Nathan/ajaia-docs (the same as in `ajaia-docs-source.zip`)
+
 **Video:** the link is in `WALKTHROUGH_VIDEO.txt`
 
 A small document editor for teams: write, turn Word or Markdown files into documents, and share them with people who
